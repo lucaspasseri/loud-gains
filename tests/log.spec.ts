@@ -79,7 +79,7 @@ test("duplicate results and confirmations only save once", async ({ page }) => {
   await expect(page.getByText("1 set", { exact: true })).toBeVisible();
   await expect(page.getByText(/100 kg × 8 reps · RPE 9/)).toBeVisible();
   await page.reload();
-  await expect(page.getByText("No sets yet")).toBeVisible();
+  await expect(page.getByText(/100 kg × 8 reps · RPE 9/)).toBeVisible();
 });
 for (const [mode, message] of [
   ["empty", "No speech"],
@@ -369,3 +369,125 @@ for (const mode of [
     await expect(page.getByText("No sets yet")).toBeVisible();
   });
 }
+
+async function manual(page: Page, line: string) {
+  const input = page.getByLabel("Set transcript");
+  await input.fill(line);
+  await input.press("Enter");
+  await page.getByText("Confirm set").click();
+}
+test("resume, persistent undo and separate completed workouts", async ({
+  page,
+  context,
+}) => {
+  await open(page, "success");
+  await page.getByText("Confirm set").click();
+  await expect(page.getByText(/100 kg × 8 reps · RPE 9/)).toBeVisible();
+  await manual(page, "SQUAT 80 kg 6 reps");
+  await expect(page.getByText(/Set 2 · 80/)).toBeVisible();
+  const reopened = await context.newPage();
+  await page.close();
+  await reopened.goto("/");
+  await expect(reopened.getByText(/Set 2 · 80/)).toBeVisible();
+  await reopened.getByText("Undo").click();
+  await expect(reopened.getByText("1 set", { exact: true })).toBeVisible();
+  await reopened.reload();
+  await expect(reopened.getByText("1 set", { exact: true })).toBeVisible();
+  await expect(reopened.getByText(/100 kg × 8 reps · RPE 9/)).toBeVisible();
+  for (const line of [
+    "Bench press 40 kg 5 reps",
+    "Incline bench press 20 kg 4 reps",
+  ]) {
+    await reopened.getByText("Finish workout").click();
+    await expect(reopened.getByText("No sets yet")).toBeVisible();
+    await manual(reopened, line);
+    await expect(reopened.getByText("Undo")).toBeVisible();
+  }
+  await reopened.reload();
+  await expect(reopened.getByText(/Set 1 · 20/)).toBeVisible();
+  const history = reopened.locator("details");
+  await expect(history).toHaveCount(2);
+  await history.nth(0).locator("summary").click();
+  await history.nth(1).locator("summary").click();
+  await expect(history.first()).toContainText("40 kg");
+  await expect(history.last()).toContainText("RPE 9");
+});
+test("discard creates nothing and failed write preserves editable review for retry", async ({
+  page,
+}) => {
+  await open(page, "success");
+  await page.getByText("Discard").click();
+  await page.reload();
+  await expect(page.getByLabel("Set transcript")).toBeEnabled();
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  await page.evaluate(() => {
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = original.apply(this, args);
+      if (tx.mode === "readwrite") {
+        IDBDatabase.prototype.transaction = original;
+        queueMicrotask(() => tx.abort());
+      }
+      return tx;
+    };
+  });
+  await manual(page, "Curl 12 lb 8 reps");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "not saved",
+  );
+  await expect(page.getByLabel("Exercise")).toHaveValue("Curl");
+  await page.getByText("Confirm set").click();
+  await expect(page.getByText(/12 lb × 8/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/12 lb × 8/)).toBeVisible();
+});
+
+test("browser restart restores only confirmed data", async ({
+  playwright,
+  baseURL,
+}, info) => {
+  const launch = () =>
+    playwright.chromium.launchPersistentContext(info.outputPath("profile"), {
+      channel: process.env.PW_CHANNEL,
+      baseURL,
+    });
+  const first = await launch();
+  try {
+    const page = await first.newPage();
+    await page.goto("/");
+    await manual(page, "Row 50 kg 7 reps");
+    await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+    await page.getByLabel("Set transcript").fill("Curl 10 kg 6 reps");
+    await page.getByLabel("Set transcript").press("Enter");
+    await expect(page.getByText("Confirm set")).toBeVisible();
+  } finally {
+    await first.close();
+  }
+  const second = await launch();
+  try {
+    const page = await second.newPage();
+    await page.goto("/");
+    await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+    await expect(page.getByText("1 set", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Set transcript")).toHaveValue("");
+  } finally {
+    await second.close();
+  }
+});
+
+test("stale tabs cannot overwrite a newer workout", async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(other.getByLabel("Set transcript")).toBeEnabled();
+  await page.goto("/");
+  await manual(page, "Row 50 kg 7 reps");
+  await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+  await manual(other, "Curl 12 kg 8 reps");
+  await expect(other.getByText(/Workout changed elsewhere/)).toBeVisible();
+  await expect(other.getByText(/50 kg × 7/)).toBeVisible();
+  await other.getByText("Confirm set").click();
+  await expect(other.getByText("2 sets", { exact: true })).toBeVisible();
+});

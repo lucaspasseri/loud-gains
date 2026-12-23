@@ -1,6 +1,8 @@
 # Loud Gains
 
-Less typing. More lifting. Phase 1 is an English voice and text prototype for logging one completed strength set at a time. It keeps confirmed sets in React memory. **Reloading or closing the tab clears the session.** Use a separate log for anything you need to keep.
+Less typing. More lifting. Log strength sets by voice or text in English. Confirming the first set starts a workout. Wait for the set to appear before closing the app. Reopen the same address in the same browser profile to resume. **Finish workout** moves the session to expandable Workout history. Confirm another set to start fresh.
+
+**Local storage only.** Clearing site data, browser eviction, private browsing or losing the device can erase workouts. Changing origin (including port or protocol) or browser profile opens separate storage. There is no backup or sync. Keep a separate copy of important records. If saving fails, leave review open, check storage space and permissions, then confirm again. Reopening the app still requires access to the site.
 
 ## Run locally
 
@@ -11,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Tap the mic to start, then tap the stop square to finish. You can also type and press the arrow. Check the transcript, edit it to parse again or change individual fields, then confirm or discard. Undo removes the latest confirmed set.
+Open http://localhost:3000. Hold the mic and release to finish, or tap the mic to start, then tap the stop square to finish. You can also type and press the arrow. Check the transcript, edit it to parse again or change individual fields, then confirm or discard. Undo removes the latest confirmed set of the active workout, including after a reload. Undoing the last remaining set removes the empty workout.
 
 ### Try these statements
 
@@ -51,14 +53,18 @@ The browser must expose SpeechRecognition or webkitSpeechRecognition and have a 
 
 7. Hold the mic through pauses, slide outside and release. Check delayed permission, interruptions, a quick tap, keyboard Space and Enter, and the 15-second limit while holding.
 
+8. Confirm several exercises with and without RPE, refresh and restart the browser. Verify order, units and RPE. Undo, reload, finish, log another workout and check both histories. Confirm discarded drafts stay absent.
+
 Pointer capture keeps releases outside the button. Space and Enter follow the same 300 ms threshold (HOLD_MS in Journal). Release after a hold requests stop even during startup. Cancellation discards the gesture.
 
 ## Architecture and next steps
 
 - Next.js App Router renders the layout and branded page as Server Components at build time. The static shell needs no per-request server work. CSS Modules use system color preference and a locally served font.
 - Journal is the Client Component because input, review, confirmation and undo require browser events and state. Only the speech adapter touches recognition APIs, on demand. Replace it without changing validation.
-- src/set.ts keeps English normalization and interpretation separate from the Zod rules for an acceptable set. Both run in the browser and in Vitest without React. Set numbers count matching names ignoring case and whitespace within the tab. There is no alias matching or persistent identity yet.
-- A Server Action might eventually handle an authenticated sync mutation and a Route Handler could serve an export to another client. Neither adds value for temporary local records.
+- src/set.ts keeps English normalization and interpretation separate from the Zod rules for an acceptable set. Both run in the browser and in Vitest without React. Exercise identity folds case and whitespace only. The first confirmed spelling supplies the display name.
+- src/workouts.ts implements a typed load/save interface using IndexedDB v1. Browser access starts after mount. One journal snapshot holds exercises and ordered workouts. Each workout has a random identifier, start time and optional finish time indicating completion. Sets belong to their containing workout in insertion order and carry a random identifier, timestamp, normalized exercise key, load, unit, reps and optional RPE. The active log shows newest first and history shows sets in recording order.
+- Each mutation checks the current revision and commits atomically before updating the display. Stale tabs refresh on conflict and require a retry. This simple approach rewrites the snapshot on each change, so revisit storage granularity for large histories. Only validated confirmed values enter storage. Audio, transcripts and drafts stay out of IndexedDB.
+- Browser tests exercise real IndexedDB, including a temporary persistent browser profile, aborted transactions and concurrent tabs. Recognition remains simulated.
 
 ## Roadmap
 

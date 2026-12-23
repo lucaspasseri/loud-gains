@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { interpret, schema } from "./set";
+import { exerciseKey, interpret, schema } from "./set";
 it.each([
   [
     "Lat pulldown, fifty kilos, twelve reps.",
@@ -69,4 +69,20 @@ it.each([
   "Curl 4kg 3 reps twice",
 ])("requires correction for %s", (text) => {
   expect(schema.safeParse(interpret(text)).success).toBe(false);
+});
+it("folds case and spacing but preserves variations", () => {
+  expect(
+    new Set(
+      [
+        "Bench press",
+        "bench press",
+        "BENCH PRESS",
+        "  Bench   Press",
+        "Incline bench press",
+        "Dumbbell bench press",
+      ].map(exerciseKey),
+    ),
+  ).toEqual(
+    new Set(["bench press", "incline bench press", "dumbbell bench press"]),
+  );
 });

@@ -383,3 +383,24 @@
   background: #ffffff18;
   color: white;
 }
+.page .finish,
+.notice {
+  margin-top: 14px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--soft);
+  font-weight: 600;
+}
+.notice {
+  margin-bottom: 16px;
+}
+.log summary {
+  cursor: pointer;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.row strong {
+  overflow-wrap: anywhere;
+}

@@ -88,3 +88,7 @@ export function interpret(text: string): Draft {
     rpe: match?.[4] ?? "",
   };
 }
+
+export function exerciseKey(name: string) {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}

@@ -11,8 +11,15 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { interpret, schema, type Entry, type Draft } from "../set";
+import { interpret, schema, exerciseKey, type Draft } from "../set";
 import { createRecording } from "../speech";
+import {
+  active,
+  Conflict,
+  localWorkouts,
+  type Change,
+  type JournalData,
+} from "../workouts";
 import s from "./journal.module.css";
 
 const HOLD_MS = 300;
@@ -50,9 +57,36 @@ function Wave() {
   );
 }
 
-type RecordSet = Entry & { number: number; id: number };
 export default function Journal() {
-  const [sets, setSets] = useState<RecordSet[]>([]);
+  const [data, setData] = useState<JournalData>();
+  const [saving, setSaving] = useState(false);
+  const [warning, setWarning] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    localWorkouts.load().then(
+      (value) => {
+        if (live) {
+          setData(value);
+          setWarning("");
+        }
+      },
+      () => {
+        if (live)
+          setWarning(
+            "Unable to open workout storage. Check browser permissions and free space.",
+          );
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  const names = new Map(data?.exercises.map((e) => [e.id, e.name]));
+  const sets = data ? (active(data)?.sets ?? []) : [];
+  const history =
+    data?.workouts.filter((w) => w.finishedAt !== undefined).reverse() ?? [];
+
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [phase, setPhase] = useState<
@@ -91,7 +125,7 @@ export default function Journal() {
   const input = useRef<HTMLInputElement>(null);
   const reviewTimer = useRef<number | undefined>(undefined);
   const locked = useRef(false);
-  const serial = useRef(0);
+
   const help = useRef<HTMLDialogElement>(null);
   const listening = phase === "Listening" || phase === "Starting";
   const busy = phase === "Processing";
@@ -108,7 +142,6 @@ export default function Journal() {
     setPhase("Ready");
     setText(value);
     setDraft(interpret(value));
-    locked.current = false;
   }
   function record(prefix = "") {
     if (recording.current || reviewTimer.current !== undefined) return;
@@ -168,18 +201,75 @@ export default function Journal() {
   }
   const resume = Boolean(error && text.trim());
   const result = draft && schema.safeParse(draft);
-  const key = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
   const number =
     1 +
-    sets.filter((set) => key(set.exercise) === key(draft?.exercise ?? ""))
+    sets.filter((set) => set.exerciseId === exerciseKey(draft?.exercise ?? ""))
       .length;
-  function confirm() {
-    if (locked.current || !result?.success) return;
+  async function save(change: Change) {
+    if (!data || locked.current) return;
     locked.current = true;
-    setSets([{ ...result.data, number, id: ++serial.current }, ...sets]);
-    setText("");
-    setDraft(undefined);
-    setPhase("Recorded");
+    setSaving(true);
+    setWarning("");
+    try {
+      setData(await localWorkouts.save(data.revision, change));
+      if (change.kind === "confirm") {
+        setText("");
+        setDraft(undefined);
+        setPhase("Recorded");
+      } else setPhase("Ready");
+    } catch (error) {
+      if (error instanceof Conflict) {
+        setWarning(
+          "Workout changed elsewhere. Changes not saved. Check the updated log and retry.",
+        );
+        try {
+          setData(await localWorkouts.load());
+        } catch {
+          setWarning(
+            "Changes not saved. Could not refresh the log. Check storage and retry.",
+          );
+        }
+      } else
+        setWarning(
+          "Changes not saved. Check available storage and retry before leaving.",
+        );
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
+  function rows(items: typeof sets, current = false) {
+    const counts = new Map<string, number>();
+    const rows = items.map(
+      ({ exerciseId, id, load, unit, reps, rpe }, index) => {
+        const n = (counts.get(exerciseId) ?? 0) + 1;
+        counts.set(exerciseId, n);
+        return (
+          <div key={id} className={s.row}>
+            <div>
+              <strong>{names.get(exerciseId)}</strong>
+              <p>
+                Set {n} · {load} {unit} × {reps} reps {rpe && `· RPE ${rpe}`}
+              </p>
+            </div>
+            {current &&
+              index === items.length - 1 &&
+              !draft &&
+              !listening &&
+              !busy && (
+                <button
+                  disabled={saving}
+                  className={s.link}
+                  onClick={() => save({ kind: "undo" })}
+                >
+                  <Undo2 size={16} /> Undo
+                </button>
+              )}
+          </div>
+        );
+      },
+    );
+    return current ? rows.reverse() : rows;
   }
   function field(name: keyof Draft) {
     return {
@@ -193,12 +283,19 @@ export default function Journal() {
   }
   return (
     <>
+      {warning && (
+        <div role="alert" className={s.notice}>
+          {warning}
+          {!data && <button onClick={() => retry((n) => n + 1)}>Retry</button>}
+        </div>
+      )}
       {draft ? (
         <form
           className={s.review}
+          inert={saving}
           onSubmit={(e) => {
             e.preventDefault();
-            confirm();
+            if (result?.success) save({ kind: "confirm", entry: result.data });
           }}
         >
           <h2>
@@ -257,7 +354,7 @@ export default function Journal() {
             </button>
             <button disabled={!result?.success}>
               <Check size={19} />
-              Confirm set
+              {saving ? "Saving…" : "Confirm set"}
             </button>
           </div>
         </form>
@@ -278,7 +375,7 @@ export default function Journal() {
           <Wave />
           <button
             className={s.mic}
-            disabled={busy}
+            disabled={busy || saving || !data}
             aria-label={
               listening
                 ? "Finish recording"
@@ -373,14 +470,14 @@ export default function Journal() {
             hidden={listening || busy}
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) review(text.trim());
+              if (data && !saving && text.trim()) review(text.trim());
             }}
           >
             <Keyboard size={22} />
             <input
               ref={input}
               aria-label="Set transcript"
-              disabled={listening || busy}
+              disabled={listening || busy || saving || !data}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Or type your set here…"
@@ -409,8 +506,9 @@ export default function Journal() {
           can leave it blank.
         </p>
         <p>
-          Review each field before confirming. Sets disappear on reload. Browser
-          speech services may send audio online. This app saves no audio.
+          Review each field before confirming. Confirmed sets stay in this
+          browser. Browser speech services may send audio online. This app saves
+          no audio.
         </p>
       </dialog>
       <section className={s.log}>
@@ -420,39 +518,48 @@ export default function Journal() {
             {sets.length} {sets.length === 1 ? "set" : "sets"}
           </span>
         </h2>
-        {!sets.length ? (
+        {!data ? (
+          <p>{warning ? "Log unavailable" : "Restoring workout…"}</p>
+        ) : !sets.length ? (
           <div className={s.empty}>
             <Dumbbell size={27} />
             <strong>No sets yet</strong>
             <p>Speak or type to log your first set.</p>
           </div>
         ) : (
-          sets.map(({ exercise, id, number, load, unit, reps, rpe }, index) => (
-            <div key={id} className={s.row}>
-              <div>
-                <strong>{exercise}</strong>
-                <p>
-                  Set {number} · {load} {unit} × {reps} reps{" "}
-                  {rpe && `· RPE ${rpe}`}
-                </p>
-              </div>
-              {!index && !draft && !listening && !busy && (
-                <button
-                  className={s.link}
-                  onClick={() => {
-                    setSets(sets.slice(1));
-                    setPhase("Ready");
-                  }}
-                >
-                  <Undo2 size={16} /> Undo
-                </button>
-              )}
-            </div>
-          ))
+          <>
+            {rows(sets, true)}
+            {!draft && !listening && !busy && (
+              <button
+                className={s.finish}
+                disabled={saving || !!text.trim()}
+                onClick={() => save({ kind: "finish" })}
+              >
+                Finish workout
+              </button>
+            )}
+          </>
         )}
       </section>
+      {!!history.length && (
+        <section className={s.log}>
+          <h2>Workout history</h2>
+          {history.map((w) => (
+            <details key={w.id}>
+              <summary>
+                {new Date(w.startedAt).toLocaleString("en-US", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}{" "}
+                · {w.sets.length} {w.sets.length === 1 ? "set" : "sets"}
+              </summary>
+              {rows(w.sets)}
+            </details>
+          ))}
+        </section>
+      )}
       <footer>
-        Temporary session · Refreshing clears sets.
+        Saved on this browser only. Clearing site data deletes workouts.
         <br />
         Voice may use online services. We don’t save audio.
       </footer>
