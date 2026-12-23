@@ -110,24 +110,37 @@ export default function Journal() {
   const history =
     data?.workouts.filter((w) => w.finishedAt !== undefined).reverse() ?? [];
 
-  const [engine, setEngine] = useState<"Browser" | "Whisper">("Browser");
+  type Engine = "Browser" | "Whisper";
+  const [preferred, setPreferred] = useState<Engine>("Whisper");
+  const [browser, setBrowser] = useState(false);
   const [unavailable, setUnavailable] = useState("Checking Whisper…");
+  const [used, setUsed] = useState<Engine>("Browser");
   const [stoppedAt, setStoppedAt] = useState<number>();
-  const engineChosen = useRef(false);
+  const checking = unavailable === "Checking Whisper…";
+  const engine: Engine =
+    preferred === "Whisper" && !unavailable ? "Whisper" : "Browser";
+  const voiceReady =
+    engine === "Whisper" || (browser && (!checking || preferred === "Browser"));
   useEffect(() => {
     let live = true;
     const check =
       typeof AbortController === "function" ? new AbortController() : undefined;
-    whisperAvailability(check).then((message) => {
+    Promise.resolve().then(() => {
       if (!live) return;
-      setUnavailable(message);
-      if (message || engineChosen.current) return;
+      setBrowser(
+        ["SpeechRecognition", "webkitSpeechRecognition"].some(
+          (key) => typeof Reflect.get(window, key) === "function",
+        ),
+      );
       try {
-        if (localStorage.getItem(preferenceKey) === "Whisper")
-          setEngine("Whisper");
+        if (localStorage.getItem(preferenceKey) === "Browser")
+          setPreferred("Browser");
       } catch {
-        // Storage may be blocked. Keep the session default.
+        /* Use the default for this session. */
       }
+    });
+    whisperAvailability(check).then((message) => {
+      if (live) setUnavailable(message);
     });
     return () => {
       live = false;
@@ -160,7 +173,7 @@ export default function Journal() {
       started: pressTime(),
       timer: window.setTimeout(() => setHolding(true), HOLD_MS),
     };
-    record(resume ? text.trim() : "");
+    record(text.trim());
   }
   function release(id: number | string, cancelled = false) {
     if (press.current?.id !== id) return;
@@ -191,17 +204,19 @@ export default function Journal() {
     setText(value);
     setDraft(draft);
   }
-  function record(prefix = "") {
+  const beforeCapture = useRef("");
+  function record(prefix = "", source: Engine = engine) {
     if (recording.current || reviewTimer.current !== undefined) return;
     setError("");
+    beforeCapture.current = text;
     setText(prefix);
-    engineChosen.current = true;
+    setUsed(source);
     setPhase("Starting");
     const combine = (value: string) =>
       [prefix, value].filter(Boolean).join(" ");
     let stopped: number | undefined;
     const create =
-      engine === "Whisper" ? createWhisperRecording : createRecording;
+      source === "Whisper" ? createWhisperRecording : createRecording;
     const session = create({
       listening: () => setPhase("Listening"),
       update: (value) => setText(combine(value)),
@@ -223,7 +238,7 @@ export default function Journal() {
         ) {
           setPhase("Ready");
           setError(
-            engine === "Whisper" && reason
+            source === "Whisper" && reason
               ? reason
               : reason === "unavailable"
                 ? "Speech recognition is unavailable in this browser. Type your set below."
@@ -253,7 +268,7 @@ export default function Journal() {
     resetPress();
     recording.current?.cancel();
     recording.current = undefined;
-    setText("");
+    setText(beforeCapture.current);
     setPhase("Ready");
   }
   const resume = Boolean(error && text.trim());
@@ -369,11 +384,9 @@ export default function Journal() {
             if (result?.success) save({ kind: "confirm", entry: result.data });
           }}
         >
-          <h2>
-            Review set {data && <span>Set {number}</span>}
-          </h2>
+          <h2>Review set {data && <span>Set {number}</span>}</h2>
           {stoppedAt !== undefined && (
-            <ReviewLatency stopped={stoppedAt} engine={engine} />
+            <ReviewLatency stopped={stoppedAt} engine={used} />
           )}
           <blockquote>“{text}”</blockquote>
           <button
@@ -450,7 +463,7 @@ export default function Journal() {
           <Wave />
           <button
             className={s.mic}
-            disabled={busy || saving || !data}
+            disabled={busy || saving || !data || !voiceReady}
             aria-label={
               listening
                 ? "Finish recording"
@@ -483,7 +496,7 @@ export default function Journal() {
               // Pointer clicks have a positive click count. Keep assistive activation.
               if (e?.detail || press.current) return;
               if (listening) recording.current?.finish();
-              else record(resume ? text.trim() : "");
+              else record(text.trim());
             }}
           >
             {listening ? (
@@ -508,10 +521,10 @@ export default function Journal() {
               <p aria-live="polite">
                 {text ||
                   (busy
-                    ? engine === "Whisper"
+                    ? used === "Whisper"
                       ? "Transcribing with Cloudflare…"
                       : "Finishing recording…"
-                    : phase === "Starting" && engine === "Whisper"
+                    : phase === "Starting" && used === "Whisper"
                       ? "Wait for Listening before speaking."
                       : holding
                         ? "Speak now · 15 s limit"
@@ -530,6 +543,14 @@ export default function Journal() {
           ) : error ? (
             <>
               <p role="alert">{error}</p>
+              {used === "Whisper" && browser && (
+                <button
+                  className={s.secondary}
+                  onClick={() => record(text.trim(), "Browser")}
+                >
+                  Record again with Browser
+                </button>
+              )}
               {resume && (
                 <button
                   className={s.secondary}
@@ -576,22 +597,23 @@ export default function Journal() {
             {(["Browser", "Whisper"] as const).map((name) => (
               <button
                 key={name}
-                aria-pressed={engine === name}
+                aria-pressed={
+                  voiceReady && (listening || busy ? used : engine) === name
+                }
                 disabled={
                   busy ||
                   listening ||
                   saving ||
-                  (name === "Whisper" && !!unavailable)
+                  (name === "Whisper" ? !!unavailable : !browser)
                 }
                 onClick={() => {
-                  engineChosen.current = true;
+                  setPreferred(name);
                   try {
                     localStorage.setItem(preferenceKey, name);
                   } catch {
                     // The selection still works for this session.
                   }
                   if (engine !== name) {
-                    setEngine(name);
                     setError("");
                   }
                 }}
@@ -601,8 +623,14 @@ export default function Journal() {
             ))}
           </div>
           <small className={s.disclosure}>
-            {unavailable ||
-              "Whisper sends completed audio to Cloudflare for transcription."}
+            {unavailable}{" "}
+            {voiceReady
+              ? (listening || busy ? used : engine) === "Whisper"
+                ? "Whisper sends completed audio to Cloudflare for transcription."
+                : (preferred === "Whisper" && unavailable
+                    ? "Using Browser temporarily. "
+                    : "") + "Browser may send audio online."
+              : !checking && "Voice unavailable. Type your set above."}
           </small>
         </section>
       )}

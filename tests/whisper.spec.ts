@@ -38,11 +38,11 @@ async function setup(page: Page, status = 200, text = quote) {
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Browser" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await page.getByRole("button", { name: "Whisper" }).click();
+
   await expect(page.getByText(/sends completed audio/)).toBeVisible();
   return { uploads: () => uploads, respond: pending.resolve };
 }
@@ -112,10 +112,15 @@ test("quota error leaves Whisper selected and Browser usable", async ({
     "aria-pressed",
     "true",
   );
-  await page.getByRole("button", { name: "Browser" }).click();
-  await page.getByLabel("Record set").press("Space");
+  await page.getByLabel("Set transcript").fill("Curl");
+  await page.getByText("Record again with Browser").click();
   await expect(page.getByRole("status")).toHaveText("Listening");
   await page.getByLabel("Cancel recording").click();
+  await expect(page.getByLabel("Set transcript")).toHaveValue("Curl");
+  await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   expect(mock.uploads()).toBe(1);
 });
 test("disabled integration leaves typing available", async ({ page }) => {
@@ -156,4 +161,22 @@ test("reported Whisper transcript fills review and saves only on confirmation", 
     "true",
   );
   expect(mock.uploads()).toBe(1);
+});
+
+test("saved engines survive timeout and recovery", async ({ page }) => {
+  await setup(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Browser").click();
+  await page.reload();
+  await expect(button("Browser")).toHaveAttribute("aria-pressed", "true");
+  await button("Whisper").click();
+  await page.route("**/api/transcribe", () => undefined, { times: 1 });
+  await page.reload();
+  await expect(page.getByText(/Using Browser temporarily/)).toBeVisible({
+    timeout: 8000,
+  });
+  await expect(button("Browser")).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(button("Whisper")).toHaveAttribute("aria-pressed", "true");
 });

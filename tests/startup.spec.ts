@@ -50,10 +50,8 @@ for (const mode of [
     await expect(
       page.getByText(/Whisper (needs microphone|unavailable)/),
     ).toBeVisible({ timeout: 8000 });
-    await expect(page.getByRole("button", { name: "Browser" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(page.getByRole("button", { name: "Browser" })).toBeDisabled();
+    await expect(page.getByLabel("Record set")).toBeDisabled();
     await page.getByLabel("Review set").click();
     await expect(page.getByText("Confirm set")).toBeEnabled();
   });

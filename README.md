@@ -84,7 +84,7 @@ Chromium [rejects phrase hints outside local recognition](https://github.com/chr
 
 ## Phase 1.3.3 · Whisper evaluation
 
-Browser is the default on every load. Whisper is optional and disabled by default. It records one clip on the device and sends it through the local Next.js server to Cloudflare only after stop. There is no interim text. Both engines use the same speech normalization, interpreter, validation and editable review. Only **Confirm set** writes the reviewed fields to IndexedDB.
+Whisper is preferred unless you select Browser. The server integration stays disabled by default. When Whisper is unavailable, Browser can temporarily take over without changing the saved preference. After a failure, Browser retry starts a fresh recording only on request. It records one clip on the device and sends it through the local Next.js server to Cloudflare only after stop. There is no interim text. Both engines use the same speech normalization, interpreter, validation and editable review. Only **Confirm set** writes the reviewed fields to IndexedDB.
 
 ### Configure locally
 

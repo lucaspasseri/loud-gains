@@ -40,13 +40,14 @@ async function open(page: Page, mode: string) {
     });
   }, mode);
   await page.goto("/");
-  await page.getByRole("button", { name: "Record set" }).click();
+  if (mode !== "unsupported")
+    await page.getByRole("button", { name: "Record set" }).click();
 }
 test("manual correction after unsupported voice, discard and undo", async ({
   page,
 }) => {
   await open(page, "unsupported");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+  await expect(page.getByText(/Voice unavailable/)).toContainText(
     "unavailable",
   );
   const input = page.getByLabel("Set transcript");
