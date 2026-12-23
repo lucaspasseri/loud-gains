@@ -1,11 +1,11 @@
 import { exerciseKey, type Entry } from "./set";
 
-type LoggedSet = Omit<Entry, "exercise"> & {
+export type LoggedSet = Omit<Entry, "exercise"> & {
   id: string;
   exerciseId: string;
   createdAt: number;
 };
-type Workout = {
+export type Workout = {
   id: string;
   startedAt: number;
   finishedAt?: number;

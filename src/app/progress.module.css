@@ -1,0 +1,208 @@
+.panel {
+  margin: 20px 0 0;
+  padding: 14px 22px 18px;
+  border-radius: 22px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.panel small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.line,
+.controls,
+.bests {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.line {
+  min-height: 44px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.panel.panel button {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.panel.panel select,
+.panel.panel input {
+  min-height: 44px;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 16px;
+}
+.panel.panel input {
+  width: 84px;
+}
+.panel.panel .title {
+  width: 100%;
+  font-weight: 750;
+  font-size: 23px;
+  letter-spacing: -0.045em;
+  padding: 0;
+  background: transparent;
+}
+.headline {
+  margin: 6px 0 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.headline strong {
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+.headline small {
+  margin-top: 4px;
+}
+.panel table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  table-layout: fixed;
+}
+.panel :is(td, th) {
+  border-top: 1px solid var(--line);
+  padding: 8px 3px;
+  color: var(--muted);
+  vertical-align: top;
+}
+.panel :is(td, th):first-child {
+  width: 24px;
+  font-size: 13px;
+}
+.panel td {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.panel :is(td, th):nth-child(2) {
+  color: var(--accent);
+}
+.bests {
+  align-items: start;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 14px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.bests div {
+  flex: 1;
+}
+.bests b {
+  display: block;
+  color: var(--ink);
+  margin: 5px 0 2px;
+  font-size: 16px;
+}
+.panel .expand {
+  background: var(--soft);
+  width: 100%;
+  border-radius: 12px;
+  margin-top: 12px;
+}
+.inset {
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 12px;
+  line-height: 1.6;
+}
+.badge {
+  display: inline-block;
+  padding: 5px 10px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 16px;
+  font-weight: 650;
+  font-size: 13px;
+}
+.controls select:first-child {
+  flex: 1;
+}
+.trends,
+.trends .line {
+  margin-top: 10px;
+}
+.plot {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto 82px auto auto;
+  gap: 4px;
+  margin-top: 12px;
+}
+.panel .plot button {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 5;
+  justify-items: center;
+  align-items: start;
+  min-width: 0;
+
+  border-radius: 10px;
+  color: var(--muted);
+  padding: 8px 1px;
+  border: 2px solid transparent;
+
+  gap: 2px;
+}
+.panel .plot button[data-current="true"] {
+  color: var(--accent);
+}
+.panel .plot button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--bg);
+}
+.plot svg {
+  width: 32px;
+  max-width: 100%;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.plot small {
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plot button {
+    transition:
+      background 0.18s,
+      border-color 0.18s;
+  }
+  .badge {
+    animation: appear 0.18s ease-out;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (max-width: 500px) {
+  .panel {
+    padding: 8px 12px 12px;
+  }
+  .panel td {
+    font-size: 16px;
+  }
+  .bests {
+    padding: 9px;
+  }
+  .panel th small {
+    font-size: 12px;
+  }
+}

@@ -281,7 +281,9 @@ test("consecutive recordings keep separate transcripts and require confirmation"
     await page.getByLabel("Finish recording").press("Enter");
     await page.evaluate((i) => window.sessions[i].onend(), i);
     await page.clock.runFor(300);
-    await expect(page.getByLabel("Exercise")).toHaveValue(exercise);
+    await expect(page.getByLabel("Exercise", { exact: true })).toHaveValue(
+      exercise,
+    );
     await expect(page.getByLabel("Reps")).toHaveValue("10");
     await expect(
       page.getByText(i ? "1 set" : "No sets yet", { exact: true }),
@@ -438,9 +440,9 @@ test("discard creates nothing and failed write preserves editable review for ret
   );
   await expect(page.getByLabel("Exercise")).toHaveValue("Curl");
   await page.getByText("Confirm set").click();
-  await expect(page.getByText(/12 lb × 8/)).toBeVisible();
+  await expect(page.getByText(/Set 1 · 12 lb × 8/)).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/12 lb × 8/)).toBeVisible();
+  await expect(page.getByText(/Set 1 · 12 lb × 8/)).toBeVisible();
 });
 
 test("browser restart restores only confirmed data", async ({
@@ -457,7 +459,7 @@ test("browser restart restores only confirmed data", async ({
     const page = await first.newPage();
     await page.goto("/");
     await manual(page, "Row 50 kg 7 reps");
-    await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+    await expect(page.getByText(/Set 1 · 50 kg × 7/)).toBeVisible();
     await page.getByLabel("Set transcript").fill("Curl 10 kg 6 reps");
     await page.getByLabel("Set transcript").press("Enter");
     await expect(page.getByText("Confirm set")).toBeVisible();
@@ -468,7 +470,7 @@ test("browser restart restores only confirmed data", async ({
   try {
     const page = await second.newPage();
     await page.goto("/");
-    await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+    await expect(page.getByText(/Set 1 · 50 kg × 7/)).toBeVisible();
     await expect(page.getByText("1 set", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Set transcript")).toHaveValue("");
   } finally {
@@ -485,10 +487,10 @@ test("stale tabs cannot overwrite a newer workout", async ({
   await expect(other.getByLabel("Set transcript")).toBeEnabled();
   await page.goto("/");
   await manual(page, "Row 50 kg 7 reps");
-  await expect(page.getByText(/50 kg × 7/)).toBeVisible();
+  await expect(page.getByText(/Set 1 · 50 kg × 7/)).toBeVisible();
   await manual(other, "Curl 12 kg 8 reps");
   await expect(other.getByText(/Workout changed elsewhere/)).toBeVisible();
-  await expect(other.getByText(/50 kg × 7/)).toBeVisible();
+  await expect(other.getByText(/Set 1 · 50 kg × 7/)).toBeVisible();
   await other.getByText("Confirm set").click();
   await expect(other.getByText("2 sets", { exact: true })).toBeVisible();
 });

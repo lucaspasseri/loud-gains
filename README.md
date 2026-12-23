@@ -119,3 +119,11 @@ Copy one worksheet row per attempt. Score before editing and discard the draft. 
 Read the time shown when editable review mounts. It includes finalization, network time where applicable and the shared review delay. It disappears with review. Mark unavailable times N/A (no review or automatic Browser disconnect before manual stop). Report the median of measured times with the count missing.
 
 Compare complete unedited sets divided by all attempts for each speaker and engine (15 each), then each engine overall (30 each, 60 total). Also report raw accuracy, wrong numerical values and latency per speaker and engine. Initial targets per engine are at least 27/30 (90%) complete, zero incorrect numbers, median at most 2,000 ms and zero additional inference spend. Verify spend in the dashboard. These are goals pending physical testing.
+
+## Phase 1.4 · Exercise progress
+
+Confirm a set to see its exercise below the recorder. The comparison uses the latest session containing that exercise and its previous occurrence. The workout number distinguishes sessions on the same date. **Last workout** opens the most recently finished session, including other exercises. **Earlier** and **Later** browse comparisons when there are multiple prior sessions.
+
+The headline compares the first equal number of sets at the latest load in the same unit. Unequal session totals appear separately. Rep records use one set at an exact load. Weight records use the heaviest set meeting or exceeding the rep target. The first observation establishes a baseline. A strict improvement can show one badge on confirmation, with rep records taking priority.
+
+**Explore trends** reveals the rep target and a chart with four periods per page. Select a bar to inspect sets, or select a session in a week to compare it. Weeks run Monday through Sunday using the local workout start date. Volume sums load times reps. Each metric keeps kg and lb separate. A dash indicates no matching observation. All results are calculated from the existing IndexedDB journal and update on undo.

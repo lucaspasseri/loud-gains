@@ -154,7 +154,9 @@ test("reported Whisper transcript fills review and saves only on confirmation", 
   await confirm.click();
   await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Bench press", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("strong").filter({ hasText: "Bench press" }),
+  ).toBeVisible();
   await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
     "aria-pressed",

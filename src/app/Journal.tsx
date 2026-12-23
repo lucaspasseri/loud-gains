@@ -21,6 +21,8 @@ import {
   type Change,
   type JournalData,
 } from "../workouts";
+import Progress from "./Progress";
+import { achievement } from "../progress";
 import s from "./journal.module.css";
 
 const preferenceKey = "loud-gains.engine";
@@ -82,6 +84,7 @@ function ReviewLatency({
 
 export default function Journal() {
   const [data, setData] = useState<JournalData>();
+  const [badge, setBadge] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [warning, setWarning] = useState("");
   const [attempt, retry] = useState(0);
@@ -283,7 +286,13 @@ export default function Journal() {
     setSaving(true);
     setWarning("");
     try {
-      setData(await localWorkouts.save(data.revision, change));
+      const next = await localWorkouts.save(data.revision, change);
+      setData(next);
+      setBadge(
+        change.kind === "confirm"
+          ? achievement(data, active(next)!.sets.at(-1)!)
+          : undefined,
+      );
       if (change.kind === "confirm") {
         setText("");
         setDraft(undefined);
@@ -291,6 +300,7 @@ export default function Journal() {
       } else setPhase("Ready");
     } catch (error) {
       if (error instanceof Conflict) {
+        setBadge(undefined);
         setWarning(
           "Workout changed elsewhere. Changes not saved. Check the updated log and retry.",
         );
@@ -654,6 +664,9 @@ export default function Journal() {
           no audio.
         </p>
       </dialog>
+      {data && data.workouts.length > 0 && (
+        <Progress data={data} badge={badge} />
+      )}
       <section className={s.log}>
         <h2>
           Session log{" "}
