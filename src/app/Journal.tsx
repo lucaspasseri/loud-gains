@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   Check,
@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { interpret, schema, exerciseKey, type Draft } from "../set";
+import { createWhisperRecording, whisperAvailability } from "../whisper";
 import { createRecording } from "../speech";
 import {
   active,
@@ -57,6 +58,27 @@ function Wave() {
   );
 }
 
+function ReviewLatency({
+  stopped,
+  engine,
+}: {
+  stopped: number;
+  engine: string;
+}) {
+  const [ms, setMs] = useState<number>();
+  const measure = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) setMs(Math.round(performance.now() - stopped));
+    },
+    [stopped],
+  );
+  return (
+    <small ref={measure}>
+      {engine} · Stop to review {ms} ms
+    </small>
+  );
+}
+
 export default function Journal() {
   const [data, setData] = useState<JournalData>();
   const [saving, setSaving] = useState(false);
@@ -87,6 +109,16 @@ export default function Journal() {
   const history =
     data?.workouts.filter((w) => w.finishedAt !== undefined).reverse() ?? [];
 
+  const [engine, setEngine] = useState<"Browser" | "Whisper">("Browser");
+  const [unavailable, setUnavailable] = useState("Checking Whisper…");
+  const [stoppedAt, setStoppedAt] = useState<number>();
+  useEffect(() => {
+    const check = new AbortController();
+    whisperAvailability(check.signal).then((message) => {
+      if (!check.signal.aborted) setUnavailable(message);
+    });
+    return () => check.abort();
+  }, []);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [phase, setPhase] = useState<
@@ -137,7 +169,8 @@ export default function Journal() {
     },
     [],
   );
-  function review(value: string, draft = interpret(value)) {
+  function review(value: string, draft = interpret(value), stopped?: number) {
+    setStoppedAt(stopped);
     setError("");
     setPhase("Ready");
     setText(value);
@@ -150,10 +183,14 @@ export default function Journal() {
     setPhase("Starting");
     const combine = (value: string) =>
       [prefix, value].filter(Boolean).join(" ");
-    const session = createRecording({
+    let stopped: number | undefined;
+    const create =
+      engine === "Whisper" ? createWhisperRecording : createRecording;
+    const session = create({
       listening: () => setPhase("Listening"),
       update: (value) => setText(combine(value)),
       processing: () => {
+        stopped = performance.now();
         resetPress();
         setPhase("Processing");
       },
@@ -170,22 +207,24 @@ export default function Journal() {
         ) {
           setPhase("Ready");
           setError(
-            reason === "unavailable"
-              ? "Speech recognition is unavailable in this browser. Type your set below."
-              : reason === "not-allowed" || reason === "service-not-allowed"
-                ? "Microphone or speech access denied. Check permissions or type below."
-                : reason && reason !== "no-speech"
-                  ? "Speech recognition failed. Check your microphone and connection or type below."
-                  : !raw
-                    ? "No speech detected. Try again or type your set."
-                    : "Recording interrupted. Continue speaking or edit your transcript.",
+            engine === "Whisper" && reason
+              ? reason
+              : reason === "unavailable"
+                ? "Speech recognition is unavailable in this browser. Type your set below."
+                : reason === "not-allowed" || reason === "service-not-allowed"
+                  ? "Microphone or speech access denied. Check permissions or type below."
+                  : reason && reason !== "no-speech"
+                    ? "Speech recognition failed. Check your microphone and connection or type below."
+                    : !raw
+                      ? "No speech detected. Try again or type your set."
+                      : "Recording interrupted. Continue speaking or edit your transcript.",
           );
           return;
         }
         setPhase("Processing");
         reviewTimer.current = window.setTimeout(() => {
           reviewTimer.current = undefined;
-          review(full, draft);
+          review(full, draft, stopped);
         }, 150);
       },
     });
@@ -193,9 +232,10 @@ export default function Journal() {
     session.start();
   }
   function cancel() {
-    if (!recording.current) return;
+    window.clearTimeout(reviewTimer.current);
+    reviewTimer.current = undefined;
     resetPress();
-    recording.current.cancel();
+    recording.current?.cancel();
     recording.current = undefined;
     setText("");
     setPhase("Ready");
@@ -302,6 +342,9 @@ export default function Journal() {
           <h2>
             Review set <span>Set {number}</span>
           </h2>
+          {stoppedAt !== undefined && (
+            <ReviewLatency stopped={stoppedAt} engine={engine} />
+          )}
           <blockquote>“{text}”</blockquote>
           <button
             type="button"
@@ -434,12 +477,16 @@ export default function Journal() {
               <p aria-live="polite">
                 {text ||
                   (busy
-                    ? "Finishing recording…"
-                    : holding
-                      ? "Speak now · 15 s limit"
-                      : "Tap again to finish · 15 s limit")}
+                    ? engine === "Whisper"
+                      ? "Transcribing with Cloudflare…"
+                      : "Finishing recording…"
+                    : phase === "Starting" && engine === "Whisper"
+                      ? "Wait for Listening before speaking."
+                      : holding
+                        ? "Speak now · 15 s limit"
+                        : "Tap again to finish · 15 s limit")}
               </p>
-              {listening && (
+              {(listening || busy) && (
                 <button
                   className={s.secondary}
                   aria-label="Cancel recording"
@@ -490,6 +537,36 @@ export default function Journal() {
               <ArrowUp />
             </button>
           </form>
+          <div
+            className={s.engines}
+            role="group"
+            aria-label="Speech recognition"
+          >
+            {(["Browser", "Whisper"] as const).map((name) => (
+              <button
+                key={name}
+                aria-pressed={engine === name}
+                disabled={
+                  busy ||
+                  listening ||
+                  saving ||
+                  (name === "Whisper" && !!unavailable)
+                }
+                onClick={() => {
+                  if (engine !== name) {
+                    setEngine(name);
+                    setError("");
+                  }
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <small className={s.disclosure}>
+            {unavailable ||
+              "Whisper sends completed audio to Cloudflare for transcription."}
+          </small>
         </section>
       )}
       <dialog ref={help}>

@@ -19,7 +19,7 @@ type Recognition = {
 };
 type Constructor = new () => Recognition;
 
-type Events = {
+export type Events = {
   listening(): void;
   update(text: string): void;
   processing(): void;

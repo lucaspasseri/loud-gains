@@ -7,5 +7,9 @@ export default defineConfig({
     baseURL,
     viewport: { width: 375, height: 812 },
   },
-  webServer: { command: "npm start -- -H 127.0.0.1 -p 3237", url: baseURL },
+  webServer: {
+    env: { ENABLE_CLOUDFLARE_WHISPER: "false" },
+    command: "npm start -- -H 127.0.0.1 -p 3237",
+    url: baseURL,
+  },
 });

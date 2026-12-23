@@ -1,0 +1,128 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const quote = "Hot squash, 77.5 kilograms, 13 wraps, RPE 8.5.";
+async function setup(page: Page, status = 200) {
+  let uploads = 0;
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/transcribe", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET")
+      return route.fulfill({ json: { status: "available" } });
+    uploads++;
+    expect(request.headers()["content-type"]).toContain("audio/webm");
+    expect(request.postDataBuffer()?.subarray(0, 4).toString("hex")).toBe(
+      "1a45dfa3",
+    );
+    await pending.promise;
+    await route.fulfill({ status, json: { text: quote } });
+  });
+  await page.addInitScript(() => {
+    // Real MediaRecorder with synthetic input. Never open a physical microphone.
+    const context = new AudioContext();
+    navigator.mediaDevices.getUserMedia = async () => {
+      await context.resume();
+      const source = context.createOscillator();
+      const destination = context.createMediaStreamDestination();
+      source.connect(destination);
+      source.start();
+      return destination.stream;
+    };
+    Object.assign(window, {
+      SpeechRecognition: class {
+        onstart!: () => void;
+        start() {
+          this.onstart();
+        }
+        abort() {}
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Browser" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Whisper" }).click();
+  await expect(page.getByText(/sends completed audio/)).toBeVisible();
+  return { uploads: () => uploads, respond: pending.resolve };
+}
+async function tap(page: Page) {
+  await page.getByLabel("Record set").click();
+  await expect(page.getByRole("status")).toHaveText("Listening");
+  await page.waitForTimeout(250);
+  await page.getByLabel("Finish recording").click();
+}
+test("tap, process once, review raw speech, edit and explicitly persist", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await tap(page);
+  await expect(page.getByLabel("Processing recording")).toBeDisabled();
+  await expect.poll(mock.uploads).toBe(1);
+  mock.respond();
+  await expect(page.getByText(quote, { exact: false })).toBeVisible();
+  await expect(page.getByText(/Whisper · Stop to review \d+ ms/)).toBeVisible();
+  await expect(page.getByLabel("Exercise")).toHaveValue("Hack squat");
+  await expect(page.getByLabel("Load")).toHaveValue("77.5");
+  await expect(page.getByLabel("Reps")).toHaveValue("13");
+  await expect(page.getByLabel("RPE")).toHaveValue("8.5");
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  await page.getByLabel("Reps").fill("12");
+  await page.getByText("Confirm set").click();
+  await expect(page.getByText(/77.5 kg × 12 reps/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/77.5 kg × 12 reps/)).toBeVisible();
+  expect(mock.uploads()).toBe(1);
+});
+test("hold and release outside after cancelling first capture", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await page.getByLabel("Record set").click();
+  await page.getByLabel("Cancel recording").click();
+  await page.getByLabel("Record set").hover();
+  await page.mouse.down();
+  await page.getByText("Release to finish").waitFor();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  mock.respond();
+  await expect(page.getByText("Confirm set")).toBeEnabled();
+  expect(mock.uploads()).toBe(1);
+});
+test("cancel processing and ignore late results during manual editing", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await tap(page);
+  await expect.poll(mock.uploads).toBe(1);
+  await page.getByLabel("Cancel recording").click();
+  await page.getByLabel("Set transcript").fill("Curl 20 kg 5 reps");
+  mock.respond();
+  await page.getByLabel("Set transcript").press("Enter");
+  await expect(page.getByLabel("Exercise")).toHaveValue("Curl");
+});
+test("quota error leaves Whisper selected and Browser usable", async ({
+  page,
+}) => {
+  const mock = await setup(page, 429);
+  mock.respond();
+  await tap(page);
+  await expect(page.getByText(/free quota reached/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Browser" }).click();
+  await page.getByLabel("Record set").press("Space");
+  await expect(page.getByRole("status")).toHaveText("Listening");
+  await page.getByLabel("Cancel recording").click();
+  expect(mock.uploads()).toBe(1);
+});
+test("disabled integration leaves typing available", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText(/Whisper is disabled/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Whisper" })).toBeDisabled();
+  await page.getByLabel("Set transcript").fill("Curl 10 kg 12 reps");
+  await page.getByLabel("Set transcript").press("Enter");
+  await expect(page.getByText("Confirm set")).toBeEnabled();
+});

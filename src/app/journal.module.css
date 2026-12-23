@@ -404,3 +404,26 @@
 .row strong {
   overflow-wrap: anywhere;
 }
+.engines {
+  display: flex;
+  margin: 18px auto 8px;
+  padding: 3px;
+  border-radius: 14px;
+  background: #0e0b2066;
+}
+.engines button {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 11px;
+}
+.engines button[aria-pressed="true"] {
+  background: #ece7ff;
+  color: #42287f;
+  opacity: 1;
+}
+.disclosure {
+  display: block;
+  color: #c2bcd9;
+  line-height: 1.4;
+}
