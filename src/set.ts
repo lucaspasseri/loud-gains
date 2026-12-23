@@ -89,6 +89,17 @@ export function interpret(text: string): Draft {
   };
 }
 
+// Compare the words even when interpret() could not parse the numeric fields.
+// Allow only rep-label variation or omission. Keep explicit units, decimals,
+// exercise and RPE in the comparison, including their order.
+export function recognitionKey(text: string) {
+  return normalize(text)
+    .toLowerCase()
+    .replace(/(\d) (?:reps?|repetitions?|wraps?|raps?|rips?)(?= rpe |$)/, "$1")
+    .replace(/\b(?:kilograms?|kilos?|kgs?)\b/g, "kg")
+    .replace(/\b(?:pounds?|lbs?)\b/g, "lb");
+}
+
 export function exerciseKey(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }

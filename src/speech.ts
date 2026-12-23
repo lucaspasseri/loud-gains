@@ -1,6 +1,9 @@
+import { interpret, recognitionKey, schema } from "./set";
+
 type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean };
 type Recognition = {
   lang: string;
+  maxAlternatives?: number;
   continuous: boolean;
   interimResults: boolean;
   start(): void;
@@ -23,13 +26,42 @@ type Events = {
   end(text: string, requested: boolean, error?: string): void;
 };
 
+function selectTranscript(segments: string[][]) {
+  const first = segments.map((part) => part[0]);
+  const original = first.filter(Boolean).join(" ");
+  if (
+    segments.every((part) => part.length === 1) ||
+    schema.safeParse(interpret(original)).success
+  )
+    return original;
+
+  const key = recognitionKey(original);
+  let selected: string | undefined;
+  for (const [index, part] of segments.entries()) {
+    for (const alternative of part.slice(1)) {
+      // Always start from the original, never from another candidate.
+      const words = first.slice();
+      words[index] = alternative;
+      const candidate = words.filter(Boolean).join(" ");
+      if (recognitionKey(candidate) !== key) return original;
+      if (!selected && schema.safeParse(interpret(candidate)).success)
+        selected = candidate;
+    }
+  }
+  return selected ?? original;
+}
+
 export function createRecording(events: Events) {
   let engine: Recognition | undefined;
   let state: "idle" | "active" | "stopping" | "closed" = "idle";
   let timer: number | undefined;
-  const segments: string[] = [];
+  const segments: string[][] = [];
   let finalized = 0;
-  const transcript = () => segments.filter(Boolean).join(" ");
+  const transcript = () =>
+    segments
+      .map((part) => part[0])
+      .filter(Boolean)
+      .join(" ");
 
   function close(abort: boolean) {
     state = "closed";
@@ -46,7 +78,13 @@ export function createRecording(events: Events) {
     if (state === "closed") return;
     const requested = state === "stopping";
     close(abort);
-    events.end(transcript(), requested, error);
+    events.end(
+      error || finalized !== segments.length
+        ? transcript()
+        : selectTranscript(segments),
+      requested,
+      error,
+    );
   }
   function finish() {
     if (state !== "active") return;
@@ -75,6 +113,11 @@ export function createRecording(events: Events) {
       engine.lang = "en-US";
       engine.continuous = true;
       engine.interimResults = true;
+      try {
+        engine.maxAlternatives = 3;
+      } catch {
+        // Some implementations only support their default result count.
+      }
       engine.onstart = () => {
         if (state === "active") events.listening();
       };
@@ -87,7 +130,9 @@ export function createRecording(events: Events) {
           i < results.length;
           i++
         ) {
-          segments[i] = results[i][0]?.transcript.trim() ?? "";
+          segments[i] = Array.from(results[i], (choice) =>
+            choice.transcript.trim(),
+          );
           if (results[i].isFinal) finalized = i + 1;
         }
         events.update(transcript());

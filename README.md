@@ -75,3 +75,17 @@ Pointer capture keeps releases outside the button. Space and Enter follow the sa
 - 1.5 Previous performance comparison
 - 2.0 Database, authentication and synchronization
 - 2.1 Progress visualization
+
+### Recognition in background noise
+
+The app requests up to three alternatives per result. Some browsers return only one. Live text uses the first choice. Once all segments are final, an incomplete set can use a single alternative if it passes validation and all choices agree after normalizing exercise, numbers, units and RPE. Only a missing or commonly misheard repetition label can be corrected this way. Review every field before confirming. Audio and transcripts are never persisted by the app.
+
+Chromium [rejects phrase hints outside local recognition](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/modules/speech/speech_recognition.cc#L702-L710), so hints are disabled. [Noise suppression](https://developer.mozilla.org/en-US/docs/Web/API/MediaTrackConstraints/noiseSuppression) is a media track constraint. The app uses browser-managed microphone capture through [recognition.start()](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/start) and leaves audio processing to the browser.
+
+Keep microphone position and speaking volume steady. Say each line once with the fan off and once with it on. Before editing, check the transcript against your speech and the fields against the transcript. Count errors separately for each condition. Discard test sets.
+
+1. Bench press, 60 kilograms, 10 reps.
+2. Squat, 100 kilograms, 8 reps.
+3. Romanian deadlift, 80 kilograms, 12 reps.
+4. Lateral raise, 7.5 kilograms, 15 reps.
+5. Bench press, 65 kilograms, 8 reps, RPE 9.
