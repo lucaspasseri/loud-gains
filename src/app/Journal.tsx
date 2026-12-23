@@ -82,6 +82,22 @@ function ReviewLatency({
   );
 }
 
+function PastProgress({ data }: { data: JournalData }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        className={s.finish}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Hide progress" : "View past progress"}
+      </button>
+      {open && <Progress data={data} />}
+    </>
+  );
+}
+
 export default function Journal() {
   const [data, setData] = useState<JournalData>();
   const [badge, setBadge] = useState<string>();
@@ -113,6 +129,8 @@ export default function Journal() {
   const history =
     data?.workouts.filter((w) => w.finishedAt !== undefined).reverse() ?? [];
 
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
   type Engine = "Browser" | "Whisper";
   const [preferred, setPreferred] = useState<Engine>("Whisper");
   const [browser, setBrowser] = useState(false);
@@ -130,6 +148,8 @@ export default function Journal() {
       typeof AbortController === "function" ? new AbortController() : undefined;
     Promise.resolve().then(() => {
       if (!live) return;
+      // Keep text typed into the server-rendered input before hydration.
+      if (input.current?.value) setText(input.current.value);
       setBrowser(
         ["SpeechRecognition", "webkitSpeechRecognition"].some(
           (key) => typeof Reflect.get(window, key) === "function",
@@ -150,10 +170,9 @@ export default function Journal() {
       check?.abort();
     };
   }, []);
-  const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [phase, setPhase] = useState<
-    "Ready" | "Starting" | "Listening" | "Processing" | "Recorded"
+    "Ready" | "Starting" | "Listening" | "Processing"
   >("Ready");
   const [error, setError] = useState("");
   const recording = useRef<ReturnType<typeof createRecording> | undefined>(
@@ -185,7 +204,6 @@ export default function Journal() {
     if (cancelled) cancel();
     else if (held) recording.current?.finish();
   }
-  const input = useRef<HTMLInputElement>(null);
   const reviewTimer = useRef<number | undefined>(undefined);
   const locked = useRef(false);
 
@@ -275,6 +293,13 @@ export default function Journal() {
     setPhase("Ready");
   }
   const resume = Boolean(error && text.trim());
+  function micStatus() {
+    if (error) return resume ? "Interrupted" : "Error";
+    if (saving) return "Saving…";
+    if (!voiceReady)
+      return checking ? "Preparing microphone…" : "Voice unavailable";
+    return phase;
+  }
   const result = draft && schema.safeParse(draft);
   const number =
     1 +
@@ -296,8 +321,13 @@ export default function Journal() {
       if (change.kind === "confirm") {
         setText("");
         setDraft(undefined);
-        setPhase("Recorded");
-      } else setPhase("Ready");
+      }
+      if (change.kind === "finish") {
+        setError("");
+        setText("");
+        setStoppedAt(undefined);
+      }
+      setPhase("Ready");
     } catch (error) {
       if (error instanceof Conflict) {
         setBadge(undefined);
@@ -460,8 +490,8 @@ export default function Journal() {
         <section className={s.recorder} data-active={listening}>
           <div className={s.top}>
             <span role="status">
-              <i />
-              {error ? (resume ? "Interrupted" : "Error") : phase}
+              {voiceReady && !error && <i />}
+              {micStatus()}
             </span>
             <button
               aria-label="How to log a set"
@@ -473,7 +503,7 @@ export default function Journal() {
           <Wave />
           <button
             className={s.mic}
-            disabled={busy || saving || !data || !voiceReady}
+            disabled={busy || saving || !voiceReady}
             aria-label={
               listening
                 ? "Finish recording"
@@ -520,11 +550,13 @@ export default function Journal() {
               ? holding
                 ? "Release to finish"
                 : phase + "…"
-              : resume
-                ? "Continue"
-                : error
-                  ? "Tap to retry"
-                  : "Tap or hold"}
+              : !voiceReady
+                ? "Type a set"
+                : resume
+                  ? "Continue"
+                  : error
+                    ? "Tap to retry"
+                    : "Tap or hold"}
           </h1>
           {listening || busy ? (
             <>
@@ -574,7 +606,11 @@ export default function Journal() {
               )}
             </>
           ) : (
-            <p>Tap to record or hold to speak.</p>
+            <p>
+              {voiceReady
+                ? "Tap to record or hold to speak."
+                : "Enter your set below and press the arrow."}
+            </p>
           )}
           <form
             hidden={listening || busy}
@@ -604,7 +640,7 @@ export default function Journal() {
             role="group"
             aria-label="Speech recognition"
           >
-            {(["Browser", "Whisper"] as const).map((name) => (
+            {(["Whisper", "Browser"] as const).map((name) => (
               <button
                 key={name}
                 aria-pressed={
@@ -664,9 +700,7 @@ export default function Journal() {
           no audio.
         </p>
       </dialog>
-      {data && data.workouts.length > 0 && (
-        <Progress data={data} badge={badge} />
-      )}
+      {data && sets.length > 0 && <Progress data={data} badge={badge} />}
       <section className={s.log}>
         <h2>
           Session log{" "}
@@ -697,6 +731,9 @@ export default function Journal() {
           </>
         )}
       </section>
+      {data && !sets.length && history.length > 0 && (
+        <PastProgress data={data} />
+      )}
       {!!history.length && (
         <section className={s.log}>
           <h2>Workout history</h2>

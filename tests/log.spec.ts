@@ -47,9 +47,8 @@ test("manual correction after unsupported voice, discard and undo", async ({
   page,
 }) => {
   await open(page, "unsupported");
-  await expect(page.getByText(/Voice unavailable/)).toContainText(
-    "unavailable",
-  );
+  await expect(page.getByRole("status")).toHaveText("Voice unavailable");
+  await expect(page.getByText(/Type your set above/)).toBeVisible();
   const input = page.getByLabel("Set transcript");
   await input.fill("Curl 12 reps");
   await input.press("Enter");
@@ -447,13 +446,18 @@ test("discard creates nothing and failed write preserves editable review for ret
 
 test("browser restart restores only confirmed data", async ({
   playwright,
+  browserName,
   baseURL,
 }, info) => {
   const launch = () =>
-    playwright.chromium.launchPersistentContext(info.outputPath("profile"), {
-      channel: process.env.PW_CHANNEL,
-      baseURL,
-    });
+    playwright[browserName].launchPersistentContext(
+      info.outputPath("profile"),
+      {
+        ...info.project.use.launchOptions,
+        channel: process.env.PW_CHANNEL,
+        baseURL,
+      },
+    );
   const first = await launch();
   try {
     const page = await first.newPage();
@@ -484,8 +488,9 @@ test("stale tabs cannot overwrite a newer workout", async ({
 }) => {
   const other = await context.newPage();
   await other.goto("/");
-  await expect(other.getByLabel("Set transcript")).toBeEnabled();
+  await expect(other.getByText("No sets yet")).toBeVisible();
   await page.goto("/");
+  await expect(page.getByText("No sets yet")).toBeVisible();
   await manual(page, "Row 50 kg 7 reps");
   await expect(page.getByText(/Set 1 · 50 kg × 7/)).toBeVisible();
   await manual(other, "Curl 12 kg 8 reps");

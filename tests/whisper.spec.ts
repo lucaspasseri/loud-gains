@@ -10,23 +10,44 @@ async function setup(page: Page, status = 200, text = quote) {
       return route.fulfill({ json: { status: "available" } });
     uploads++;
     expect(request.headers()["content-type"]).toContain("audio/webm");
-    expect(request.postDataBuffer()?.subarray(0, 4).toString("hex")).toBe(
-      "1a45dfa3",
-    );
+    const signature =
+      request.postDataBuffer()?.subarray(0, 4).toString("hex") ??
+      (await page.evaluate(
+        () =>
+          (window as Window & { audioSignature?: Promise<string> })
+            .audioSignature,
+      ));
+    expect(signature).toBe("1a45dfa3");
     await pending.promise;
     await route.fulfill({ status, json: { text } });
   });
   await page.addInitScript(() => {
+    // WebKit can omit Blob bodies from intercepted requests. Inspect only the header.
+    const send = window.fetch;
+    window.fetch = (url, init) => {
+      if (init?.body instanceof Blob) {
+        const audioSignature = init.body
+          .slice(0, 4)
+          .arrayBuffer()
+          .then((bytes) => new DataView(bytes).getUint32(0).toString(16));
+        Object.assign(window, { audioSignature });
+      }
+      return send(url, init);
+    };
     // Real MediaRecorder with synthetic input. Never open a physical microphone.
     const context = new AudioContext();
-    navigator.mediaDevices.getUserMedia = async () => {
-      await context.resume();
-      const source = context.createOscillator();
-      const destination = context.createMediaStreamDestination();
-      source.connect(destination);
-      source.start();
-      return destination.stream;
-    };
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        async getUserMedia() {
+          await context.resume();
+          const source = context.createOscillator();
+          const destination = context.createMediaStreamDestination();
+          source.connect(destination);
+          source.start();
+          return destination.stream;
+        },
+      },
+    });
     Object.assign(window, {
       SpeechRecognition: class {
         onstart!: () => void;
@@ -181,4 +202,31 @@ test("saved engines survive timeout and recovery", async ({ page }) => {
   await expect(button("Browser")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(button("Whisper")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a late availability response respects a newer Browser selection", async ({
+  page,
+  browserName,
+}) => {
+  await setup(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/transcribe", async (route) => {
+    await pending.promise;
+    await route.fulfill({ json: { status: "available" } });
+  });
+  await page.reload();
+  const group = page.getByRole("group", { name: "Speech recognition" });
+  const browser = group.getByRole("button", { name: "Browser" });
+  const whisper = group.getByRole("button", { name: "Whisper" });
+  await expect(whisper).toBeDisabled();
+  await browser.click();
+  await expect(page.getByRole("status")).toHaveText("Ready");
+  pending.resolve();
+  await expect(whisper).toBeEnabled();
+  await expect(browser).toHaveAttribute("aria-pressed", "true");
+  await expect(whisper).toHaveAttribute("aria-pressed", "false");
+  await whisper.focus();
+  // macOS WebKit uses Option-Tab to include buttons in keyboard navigation.
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(browser).toBeFocused();
 });

@@ -16,6 +16,7 @@ async function log(
 ) {
   const input = page.getByLabel("Set transcript");
   await input.fill(name + " " + load + " kg " + reps + " reps " + effort);
+  await expect(page.getByLabel("Review set")).toBeEnabled();
   await input.press("Enter");
   await page.getByText("Confirm set").click();
   await expect(input).toBeVisible();
@@ -74,7 +75,9 @@ test("touch and keyboard comparison, workload and persisted history", async ({
   await expect(panel).toContainText("6 sets");
   await expect(panel).toContainText("Week so far");
   await page.getByText("Finish workout").click();
+  await expect(panel).toHaveCount(0);
   await page.reload();
+  await page.getByText("View past progress").click();
   await expect(panel).toContainText("29 vs 27 reps");
   await page.getByLabel("Choose movement").selectOption({ label: "Squat" });
   await expect(panel).toContainText("100 kg × 5");
@@ -108,6 +111,8 @@ test("records only on successful confirmation, same-day navigation and undo", as
   await expect(panel.getByRole("note")).toHaveCount(0);
   await page.getByText("Undo").click();
   await page.getByText("Undo").click();
+  await expect(panel).toHaveCount(0);
+  await page.getByText("View past progress").click();
   await expect(panel).toContainText("Best weight for 8+ reps");
   await expect(panel).not.toContainText("60 kg × 11");
 });
@@ -177,4 +182,57 @@ test("unit filtering and browsing leave a live recording intact", async ({
   await page.getByLabel("Cancel recording").tap();
   await expect(page.getByLabel("Set transcript")).toHaveValue("");
   await expect(panel.locator("tbody tr")).toHaveCount(2);
+});
+
+test("finished bench session stays in history until a new confirmation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: "Exercise progress" });
+  await log(page, 10);
+  await panel.getByText("Explore trends").click();
+  await expect(page.getByLabel("Metric")).toBeVisible();
+  await page.getByText("Finish workout").click();
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  await expect(panel).toHaveCount(0, { timeout: 1500 });
+  await page.reload();
+  await expect(page.getByText("Workout history")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  const row = page.getByText(/60 kg × 10 reps/);
+  await expect(row).toBeHidden();
+  await page.locator("summary").click();
+  await expect(row).toBeVisible();
+  await page.locator("summary").click();
+  await log(page, 9);
+  await expect(panel).toContainText("9 vs 10 reps");
+  await expect(panel.getByRole("note")).toHaveCount(0);
+  await expect(page.getByLabel("Metric")).toHaveCount(0);
+  await page.reload();
+  await expect(panel).toContainText("9 vs 10 reps");
+  await page.getByText("Undo").click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("failed finish keeps the active set and expanded chart", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await log(page, 10);
+  await page.getByText("Explore trends").click();
+  await page.getByLabel("Metric").selectOption("volume");
+  await page.evaluate(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = () => {
+      IDBFactory.prototype.open = open;
+      throw new DOMException("Blocked", "SecurityError");
+    };
+  });
+  await page.getByText("Finish workout").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Changes not saved",
+  );
+  await expect(page.getByLabel("Metric")).toHaveValue("volume");
+  await expect(page.getByText("Undo")).toBeEnabled();
+  await page.getByText("Finish workout").click();
+  await expect(page.getByText("No sets yet")).toBeVisible();
 });
