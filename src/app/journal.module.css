@@ -427,3 +427,14 @@
   color: #c2bcd9;
   line-height: 1.4;
 }
+
+/* The app's own deadlines cannot run until the client scripts load. */
+.slowStart {
+  visibility: hidden;
+  animation: reveal 0s 3s forwards;
+}
+@keyframes reveal {
+  to {
+    visibility: visible;
+  }
+}

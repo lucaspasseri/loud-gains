@@ -196,7 +196,9 @@ test("saved engines survive timeout and recovery", async ({ page }) => {
   await button("Whisper").click();
   await page.route("**/api/transcribe", () => undefined, { times: 1 });
   await page.reload();
-  await expect(page.getByText(/Using Browser temporarily/)).toBeVisible({
+  await expect(
+    page.getByText(/Whisper unavailable.*Using Browser temporarily/),
+  ).toBeVisible({
     timeout: 8000,
   });
   await expect(button("Browser")).toHaveAttribute("aria-pressed", "true");

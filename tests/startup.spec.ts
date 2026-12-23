@@ -148,44 +148,65 @@ test("preference storage exceptions leave engine selection usable", async ({
   await typeSet(page);
 });
 
-test("delayed restoration preserves the existing workout and the new draft", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await typeSet(page);
-  await page.getByLabel("Review set").click();
-  await page.getByText("Confirm set").click();
-  await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
-  await page.addInitScript(() => {
-    const open = IDBFactory.prototype.open;
-    IDBFactory.prototype.open = (...args) => {
-      IDBFactory.prototype.open = open;
-      const request = open.call(indexedDB, ...args);
-      request.addEventListener("success", (event) => {
-        event.stopImmediatePropagation();
-        Object.assign(window, {
-          resumeRestore: () => request.onsuccess?.(event),
+for (const mode of ["delayed", "failed"])
+  test(
+    mode + " restoration preserves the existing workout and the new draft",
+    async ({ page }) => {
+      await page.goto("/");
+      await typeSet(page);
+      await page.getByLabel("Review set").click();
+      await page.getByText("Confirm set").click();
+      await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
+      await page.route("**/api/transcribe", (route) =>
+        route.fulfill({ json: { status: "available" } }),
+      );
+      await page.addInitScript((mode) => {
+        Object.defineProperty(window, "MediaRecorder", {
+          value: { isTypeSupported: () => true },
         });
-      });
-      return request;
-    };
-  });
-  await page.reload();
-  await page.getByLabel("Set transcript").fill("Bench press 40 kg 6 reps");
-  await page.getByLabel("Review set").click();
-  const confirm = page.getByText("Confirm set");
-  await expect(confirm).toBeDisabled();
-  await page.waitForFunction(() => "resumeRestore" in window);
-  await page.evaluate(() =>
-    (
-      window as Window & typeof globalThis & { resumeRestore(): void }
-    ).resumeRestore(),
+        Object.defineProperty(navigator, "mediaDevices", {
+          value: { getUserMedia() {} },
+        });
+        const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = (...args) => {
+          IDBFactory.prototype.open = open;
+          if (mode === "failed")
+            throw new DOMException("Blocked", "SecurityError");
+          const request = open.call(indexedDB, ...args);
+          request.addEventListener("success", (event) => {
+            event.stopImmediatePropagation();
+            Object.assign(window, {
+              resumeRestore: () => request.onsuccess?.(event),
+            });
+          });
+          return request;
+        };
+      }, mode);
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: "Whisper" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByLabel("Record set")).toBeEnabled();
+      await page.getByLabel("Set transcript").fill("Bench press 40 kg 6 reps");
+      await page.getByLabel("Review set").click();
+      const confirm = page.getByText("Confirm set");
+      await expect(confirm).toBeDisabled();
+      if (mode === "failed") await page.getByText("Retry").click();
+      else {
+        await page.waitForFunction(() => "resumeRestore" in window);
+        await page.evaluate(() =>
+          (
+            window as Window & typeof globalThis & { resumeRestore(): void }
+          ).resumeRestore(),
+        );
+      }
+      await expect(page.getByText("Set 2", { exact: true })).toBeVisible();
+      await confirm.click();
+      await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
+      await expect(page.getByText(/40 kg × 6 reps/)).toBeVisible();
+      await expect(page.getByText("2 sets", { exact: true })).toBeVisible();
+    },
   );
-  await expect(page.getByText("Set 2", { exact: true })).toBeVisible();
-  await confirm.click();
-  await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
-  await expect(page.getByText(/40 kg × 6 reps/)).toBeVisible();
-});
 
 test("pending checks keep review usable and settle independently", async ({
   page,
@@ -206,10 +227,8 @@ test("pending checks keep review usable and settle independently", async ({
   });
   await page.route("**/api/transcribe", () => undefined);
   await page.goto("/");
-  await expect(page.getByRole("status")).toHaveText("Preparing microphone…", {
-    timeout: 1500,
-  });
-  await expect(page.getByLabel("Record set")).toBeDisabled();
+  await expect(page.getByText(/Checking Whisper/)).toBeVisible();
+  await expect(page.getByLabel("Record set")).toBeEnabled();
   const buttons = page
     .getByRole("group", { name: "Speech recognition" })
     .getByRole("button");
@@ -218,7 +237,7 @@ test("pending checks keep review usable and settle independently", async ({
   await page.getByLabel("Review set").click();
   await expect(page.getByText("Confirm set")).toBeDisabled();
   await page.getByText("Discard").click();
-  await expect(page.getByText(/Using Browser temporarily/)).toBeVisible({
+  await expect(page.getByText(/Whisper unavailable/)).toBeVisible({
     timeout: 7000,
   });
   await expect(page.getByText(/Restoring workout/)).toBeVisible();
@@ -243,9 +262,64 @@ test("typing before the client scripts load survives startup", async ({
     await route.continue();
   });
   await page.goto("/", { waitUntil: "commit" });
-  await typeSet(page);
-  scripts.resolve();
+  const input = page.getByLabel("Set transcript");
+  const early = "Bench press, 60 kg, 10 reps";
+  try {
+    await input.fill(early);
+    await input.press("Enter");
+    await expect(page.getByRole("status")).toHaveText("Starting Loud Gains…");
+    await expect(
+      page.getByText(/Preparing microphone|Checking Whisper|Restoring workout/),
+    ).toHaveCount(0);
+    await expect(page.getByLabel("How to log a set")).toBeDisabled();
+    await expect(page.getByLabel("Review set")).toBeDisabled();
+    await expect(page.getByLabel("Record set")).toBeDisabled();
+    await expect(page.getByText(/Copy your text/)).toBeVisible();
+    await expect(input).toHaveValue(early);
+  } finally {
+    scripts.resolve();
+  }
   await expect(page.getByText("No sets yet")).toBeVisible();
-  await expect(page.getByLabel("Set transcript")).toHaveValue(entry);
-  await expect(page.getByLabel("Review set")).toBeEnabled();
+  await expect(input).toHaveValue(early);
+  await page.getByLabel("Review set").click();
+  await page.getByText("Confirm set").click();
+  await expect(page.getByText(/60 kg × 10 reps/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("1 set", { exact: true })).toBeVisible();
+  await expect(page.getByText(/60 kg × 10 reps/)).toBeVisible();
+});
+
+test("storage and Browser are usable while Whisper alone is pending", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { SpeechRecognition: class {} });
+    Object.defineProperty(window, "MediaRecorder", {
+      value: { isTypeSupported: () => true },
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia() {} },
+    });
+  });
+  const response = Promise.withResolvers<void>();
+  await page.route("**/api/transcribe", async (route) => {
+    await response.promise;
+    await route.fulfill({ json: { status: "available" } });
+  });
+  await page.goto("/");
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  await expect(page.getByLabel("Record set")).toBeEnabled({ timeout: 1500 });
+  await expect(page.getByRole("button", { name: "Browser" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await typeSet(page);
+  await page.getByLabel("Review set").click();
+  await page.getByText("Confirm set").click();
+  await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
+  response.resolve();
+  await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

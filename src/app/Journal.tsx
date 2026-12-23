@@ -133,15 +133,15 @@ export default function Journal() {
   const [text, setText] = useState("");
   type Engine = "Browser" | "Whisper";
   const [preferred, setPreferred] = useState<Engine>("Whisper");
-  const [browser, setBrowser] = useState(false);
+  const [browser, setBrowser] = useState<boolean>();
+  const starting = browser === undefined;
   const [unavailable, setUnavailable] = useState("Checking Whisper…");
   const [used, setUsed] = useState<Engine>("Browser");
   const [stoppedAt, setStoppedAt] = useState<number>();
   const checking = unavailable === "Checking Whisper…";
   const engine: Engine =
     preferred === "Whisper" && !unavailable ? "Whisper" : "Browser";
-  const voiceReady =
-    engine === "Whisper" || (browser && (!checking || preferred === "Browser"));
+  const voiceReady = engine === "Whisper" || browser === true;
   useEffect(() => {
     let live = true;
     const check =
@@ -294,10 +294,11 @@ export default function Journal() {
   }
   const resume = Boolean(error && text.trim());
   function micStatus() {
+    if (starting) return "Starting Loud Gains…";
     if (error) return resume ? "Interrupted" : "Error";
     if (saving) return "Saving…";
     if (!voiceReady)
-      return checking ? "Preparing microphone…" : "Voice unavailable";
+      return checking ? "Checking Whisper…" : "Voice unavailable";
     return phase;
   }
   const result = draft && schema.safeParse(draft);
@@ -494,6 +495,7 @@ export default function Journal() {
               {micStatus()}
             </span>
             <button
+              disabled={starting}
               aria-label="How to log a set"
               onClick={() => help.current?.showModal()}
             >
@@ -607,9 +609,11 @@ export default function Journal() {
             </>
           ) : (
             <p>
-              {voiceReady
-                ? "Tap to record or hold to speak."
-                : "Enter your set below and press the arrow."}
+              {starting
+                ? "You can type your set now."
+                : voiceReady
+                  ? "Tap to record or hold to speak."
+                  : "Enter your set below and press the arrow."}
             </p>
           )}
           <form
@@ -629,8 +633,9 @@ export default function Journal() {
               placeholder="Or type your set here…"
             />
             <button
+              type="submit"
               aria-label="Review set"
-              disabled={saving || !text.trim() || listening || busy}
+              disabled={starting || saving || !text.trim() || listening || busy}
             >
               <ArrowUp />
             </button>
@@ -669,7 +674,13 @@ export default function Journal() {
             ))}
           </div>
           <small className={s.disclosure}>
-            {unavailable}{" "}
+            {starting ? (
+              <span className={s.slowStart}>
+                Taking longer than usual. Copy your text before reloading.
+              </span>
+            ) : (
+              (!checking || voiceReady) && unavailable
+            )}{" "}
             {voiceReady
               ? (listening || busy ? used : engine) === "Whisper"
                 ? "Whisper sends completed audio to Cloudflare for transcription."
@@ -704,12 +715,16 @@ export default function Journal() {
       <section className={s.log}>
         <h2>
           Session log{" "}
-          <span>
-            {sets.length} {sets.length === 1 ? "set" : "sets"}
-          </span>
+          {data && (
+            <span>
+              {sets.length} {sets.length === 1 ? "set" : "sets"}
+            </span>
+          )}
         </h2>
         {!data ? (
-          <p>{warning ? "Log unavailable" : "Restoring workout…"}</p>
+          !starting && (
+            <p>{warning ? "Log unavailable" : "Restoring workout…"}</p>
+          )
         ) : !sets.length ? (
           <div className={s.empty}>
             <Dumbbell size={27} />
