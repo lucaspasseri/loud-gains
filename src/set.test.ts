@@ -88,6 +88,53 @@ it("folds case and spacing but preserves variations", () => {
 });
 
 it.each([
+ [
+    "Bench press, 30 kilos, 10 repetitions.",
+    "Bench press",
+    30,
+    "kg",
+    10,
+    undefined,
+  ],
+  ["Bench press 30kg 10 reps", "Bench press", 30, "kg", 10, undefined],
+  ["Hack squat, 100 kg, 8 reps, RPE 9.", "Hack squat", 100, "kg", 8, 9],
+  [
+    "Hockey squash, 80 quilos, 12 wraps.",
+    "Hack squat",
+    80,
+    "kg",
+    12,
+    undefined,
+  ],
+  [
+    "Lateral raise, 7.5 kilograms, 15 reps.",
+    "Lateral raise",
+    7.5,
+    "kg",
+    15,
+    undefined,
+  ],
+  [
+    "Lateral raise, 7,5 kg, 15 reps.",
+    "Lateral raise",
+    7.5,
+    "kg",
+    15,
+    undefined,
+  ],
+  [
+    "Romanian deadlift, 90 kilograms, 10 reps.",
+    "Romanian deadlift",
+    90,
+    "kg",
+    10,
+    undefined,
+  ],
+  ["Bench press, 135 lbs, 10 reps.", "Bench press", 135, "lb", 10, undefined],
+  ["Bench press, 30 kg, 10 reps, RPE 8.5.", "Bench press", 30, "kg", 10, 8.5],
+  ["  Bench   press: 30QUILO,  1 REP! ", "Bench press", 30, "kg", 1, undefined],
+  ["Row 7,25kg 8 reps RPE 8,5.", "Row", 7.25, "kg", 8, 8.5],
+  ["Bench press, 30 quilos, 10 reps.", "Bench press", 30, "kg", 10, undefined],
   ["Bench press 60 kilograms 10 wraps", "Bench press", 60, "kg", 10, undefined],
   ["Hot squash 80 kilograms 12 reps", "Hack squat", 80, "kg", 12, undefined],
   [
@@ -148,3 +195,26 @@ it("leaves manual vocabulary alone", () => {
   expect(interpret("Hot squash 80 kg 12 reps").exercise).toBe("Hot squash");
   expect(interpret("Row 10 kg 5 wraps").reps).toBe("");
 });
+
+it.each([
+  ["30 unknown, 10 reps.", "", "10", ""],
+  ["30 kilograms.", "30", "", ""],
+  ["10 reps.", "", "10", ""],
+  ["30 or 40 kg 10 reps", "", "10", ""],
+  ["30 kg 40 kg 10 reps", "", "10", ""],
+  ["8 reps or 10 reps", "", "", ""],
+  ["30 kg 8 or 10 reps", "30", "", ""],
+  ["30 kg 1.5 reps RPE 8", "30", "1.5", "8"],
+  ["30 kg 10 reps RPE 12", "30", "10", "12"],
+  ["30 kg 10 reps RPE 8 RPE 9", "30", "10", "8 RPE 9"],
+  ["30/40 kg 10 reps", "", "10", ""],
+  ["1,000 kg 10 reps", "", "10", ""],
+  ["30,10 reps", "", "", ""],
+])(
+  "keeps independent fields and requires correction for %s",
+  (rest, load, reps, rpe) => {
+    const draft = interpret("Bench press, " + rest, "speech");
+    expect(draft).toMatchObject({ exercise: "Bench press", load, reps, rpe });
+    expect(schema.safeParse(draft).success).toBe(false);
+  },
+);

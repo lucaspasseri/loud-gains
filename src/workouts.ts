@@ -64,11 +64,18 @@ function transact(edit?: {
   revision: number;
   change: Change;
 }): Promise<JournalData> {
-  return new Promise((resolve, reject) => {
+  let timer: number | undefined;
+  return new Promise<JournalData>((resolve, reject) => {
     const open = indexedDB.open("loud-gains", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("journal");
     open.onerror = () => reject(open.error);
     let blocked = false;
+    // Never time out a write that could still commit after reporting failure.
+    if (!edit)
+      timer = window.setTimeout(() => {
+        blocked = true;
+        reject(new Error("Workout restoration timed out"));
+      }, 8000);
     open.onblocked = () => {
       blocked = true;
       reject(new Error("Database blocked"));
@@ -101,7 +108,7 @@ function transact(edit?: {
         db.close();
       }
     };
-  });
+  }).finally(() => window.clearTimeout(timer));
 }
 export const localWorkouts: WorkoutStore = {
   load: () => transact(),

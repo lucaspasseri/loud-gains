@@ -23,6 +23,7 @@ import {
 } from "../workouts";
 import s from "./journal.module.css";
 
+const preferenceKey = "loud-gains.engine";
 const HOLD_MS = 300;
 const pressTime = () => performance.now();
 function Wave() {
@@ -96,7 +97,7 @@ export default function Journal() {
       () => {
         if (live)
           setWarning(
-            "Unable to open workout storage. Check browser permissions and free space.",
+            "Unable to open workout storage. Your text is unsaved. Check browser permissions and free space, then retry.",
           );
       },
     );
@@ -112,12 +113,26 @@ export default function Journal() {
   const [engine, setEngine] = useState<"Browser" | "Whisper">("Browser");
   const [unavailable, setUnavailable] = useState("Checking Whisper…");
   const [stoppedAt, setStoppedAt] = useState<number>();
+  const engineChosen = useRef(false);
   useEffect(() => {
-    const check = new AbortController();
-    whisperAvailability(check.signal).then((message) => {
-      if (!check.signal.aborted) setUnavailable(message);
+    let live = true;
+    const check =
+      typeof AbortController === "function" ? new AbortController() : undefined;
+    whisperAvailability(check).then((message) => {
+      if (!live) return;
+      setUnavailable(message);
+      if (message || engineChosen.current) return;
+      try {
+        if (localStorage.getItem(preferenceKey) === "Whisper")
+          setEngine("Whisper");
+      } catch {
+        // Storage may be blocked. Keep the session default.
+      }
     });
-    return () => check.abort();
+    return () => {
+      live = false;
+      check?.abort();
+    };
   }, []);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft>();
@@ -180,6 +195,7 @@ export default function Journal() {
     if (recording.current || reviewTimer.current !== undefined) return;
     setError("");
     setText(prefix);
+    engineChosen.current = true;
     setPhase("Starting");
     const combine = (value: string) =>
       [prefix, value].filter(Boolean).join(" ");
@@ -312,13 +328,18 @@ export default function Journal() {
     );
     return current ? rows.reverse() : rows;
   }
-  function field(name: keyof Draft) {
+  function field(name: Exclude<keyof Draft, "ambiguous">) {
     return {
       value: draft?.[name] ?? "",
       onChange: (
         e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
       ) => {
-        if (draft) setDraft({ ...draft, [name]: e.target.value });
+        if (draft)
+          setDraft({
+            ...draft,
+            [name]: e.target.value,
+            ambiguous: draft.ambiguous === name ? undefined : draft.ambiguous,
+          });
       },
     };
   }
@@ -327,7 +348,16 @@ export default function Journal() {
       {warning && (
         <div role="alert" className={s.notice}>
           {warning}
-          {!data && <button onClick={() => retry((n) => n + 1)}>Retry</button>}
+          {!data && (
+            <button
+              onClick={() => {
+                setWarning("");
+                retry((n) => n + 1);
+              }}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
       {draft ? (
@@ -340,7 +370,7 @@ export default function Journal() {
           }}
         >
           <h2>
-            Review set <span>Set {number}</span>
+            Review set {data && <span>Set {number}</span>}
           </h2>
           {stoppedAt !== undefined && (
             <ReviewLatency stopped={stoppedAt} engine={engine} />
@@ -380,6 +410,7 @@ export default function Journal() {
           </div>
           {result && !result.success && (
             <small role="alert">
+              {draft.ambiguous && "Unclear " + draft.ambiguous + ". "}
               Check{" "}
               {result.error.issues.map((issue) => issue.path[0]).join(", ")}.
               Use an exercise name, positive load, whole reps and optional RPE
@@ -396,7 +427,7 @@ export default function Journal() {
             >
               Discard
             </button>
-            <button disabled={!result?.success}>
+            <button disabled={!data || !result?.success}>
               <Check size={19} />
               {saving ? "Saving…" : "Confirm set"}
             </button>
@@ -518,21 +549,21 @@ export default function Journal() {
             hidden={listening || busy}
             onSubmit={(e) => {
               e.preventDefault();
-              if (data && !saving && text.trim()) review(text.trim());
+              if (!saving && text.trim()) review(text.trim());
             }}
           >
             <Keyboard size={22} />
             <input
               ref={input}
               aria-label="Set transcript"
-              disabled={listening || busy || saving || !data}
+              disabled={listening || busy || saving}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Or type your set here…"
             />
             <button
               aria-label="Review set"
-              disabled={!text.trim() || listening || busy}
+              disabled={saving || !text.trim() || listening || busy}
             >
               <ArrowUp />
             </button>
@@ -553,6 +584,12 @@ export default function Journal() {
                   (name === "Whisper" && !!unavailable)
                 }
                 onClick={() => {
+                  engineChosen.current = true;
+                  try {
+                    localStorage.setItem(preferenceKey, name);
+                  } catch {
+                    // The selection still works for this session.
+                  }
                   if (engine !== name) {
                     setEngine(name);
                     setError("");

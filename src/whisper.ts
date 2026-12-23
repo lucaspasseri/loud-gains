@@ -10,24 +10,39 @@ export function recordingFormat() {
   return formats.find((type) => MediaRecorder.isTypeSupported?.(type));
 }
 
-export async function whisperAvailability(signal: AbortSignal) {
-  if (!recordingFormat())
-    return "Whisper needs microphone recording support on localhost.";
+async function checkServer(signal: AbortSignal) {
+  const response = await fetch("/api/transcribe", {
+    cache: "no-store",
+    signal,
+  });
+  const { status } = await response.json();
+  if (response.ok && status === "available") return "";
+  if (status === "local") return "Whisper is available on localhost only.";
+  if (status === "disabled") return "Whisper is disabled on this server.";
+  if (status === "unconfigured") return "Whisper needs Cloudflare credentials.";
+  return unavailable;
+}
+
+const unavailable = "Whisper unavailable. Reload to check again.";
+
+export async function whisperAvailability(controller?: AbortController) {
+  let timer: number | undefined;
   try {
-    const response = await fetch("/api/transcribe", {
-      cache: "no-store",
-      signal,
+    if (!controller || window.isSecureContext === false || !recordingFormat())
+      return "Whisper needs microphone recording support on localhost.";
+    // Settle even if the service ignores cancellation.
+    const timeout = new Promise<string>((resolve) => {
+      timer = window.setTimeout(() => {
+        resolve(unavailable);
+        controller.abort();
+      }, 5000);
     });
-    const { status } = await response.json();
-    if (response.ok && status === "available") return "";
-    if (status === "local") return "Whisper is available on localhost only.";
-    if (status === "disabled") return "Whisper is disabled on this server.";
-    if (status === "unconfigured")
-      return "Whisper needs Cloudflare credentials.";
+    return await Promise.race([checkServer(controller.signal), timeout]);
   } catch {
-    /* Browser recognition remains available. */
+    return unavailable;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
   }
-  return "Whisper unavailable. Reload to check again.";
 }
 
 const errors: Record<number, string> = {

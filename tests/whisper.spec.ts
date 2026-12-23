@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const quote = "Hot squash, 77.5 kilograms, 13 wraps, RPE 8.5.";
-async function setup(page: Page, status = 200) {
+async function setup(page: Page, status = 200, text = quote) {
   let uploads = 0;
   const pending = Promise.withResolvers<void>();
   await page.route("**/api/transcribe", async (route) => {
@@ -14,7 +14,7 @@ async function setup(page: Page, status = 200) {
       "1a45dfa3",
     );
     await pending.promise;
-    await route.fulfill({ status, json: { text: quote } });
+    await route.fulfill({ status, json: { text } });
   });
   await page.addInitScript(() => {
     // Real MediaRecorder with synthetic input. Never open a physical microphone.
@@ -125,4 +125,35 @@ test("disabled integration leaves typing available", async ({ page }) => {
   await page.getByLabel("Set transcript").fill("Curl 10 kg 12 reps");
   await page.getByLabel("Set transcript").press("Enter");
   await expect(page.getByText("Confirm set")).toBeEnabled();
+});
+
+test("reported Whisper transcript fills review and saves only on confirmation", async ({
+  page,
+}) => {
+  const raw = "Bench press, 30 quilos, 10 reps.";
+  const mock = await setup(page, 200, raw);
+  mock.respond();
+  await tap(page);
+  await expect(page.locator("blockquote")).toHaveText("“" + raw + "”");
+  for (const [field, value] of Object.entries({
+    Exercise: "Bench press",
+    Load: "30",
+    Unit: "kg",
+    Reps: "10",
+    RPE: "",
+  }))
+    await expect(page.getByLabel(field)).toHaveValue(value);
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  const confirm = page.getByText("Confirm set");
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Bench press", { exact: true })).toBeVisible();
+  await expect(page.getByText(/30 kg × 10 reps/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(mock.uploads()).toBe(1);
 });
