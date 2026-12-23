@@ -23,7 +23,11 @@ type Events = {
   listening(): void;
   update(text: string): void;
   processing(): void;
-  end(text: string, requested: boolean, error?: string): void;
+  end(
+    result: { raw: string; selected: string },
+    requested: boolean,
+    error?: string,
+  ): void;
 };
 
 function selectTranscript(segments: string[][]) {
@@ -31,7 +35,7 @@ function selectTranscript(segments: string[][]) {
   const original = first.filter(Boolean).join(" ");
   if (
     segments.every((part) => part.length === 1) ||
-    schema.safeParse(interpret(original)).success
+    schema.safeParse(interpret(original, "speech")).success
   )
     return original;
 
@@ -44,7 +48,7 @@ function selectTranscript(segments: string[][]) {
       words[index] = alternative;
       const candidate = words.filter(Boolean).join(" ");
       if (recognitionKey(candidate) !== key) return original;
-      if (!selected && schema.safeParse(interpret(candidate)).success)
+      if (!selected && schema.safeParse(interpret(candidate, "speech")).success)
         selected = candidate;
     }
   }
@@ -78,10 +82,15 @@ export function createRecording(events: Events) {
     if (state === "closed") return;
     const requested = state === "stopping";
     close(abort);
+    const raw = transcript();
     events.end(
-      error || finalized !== segments.length
-        ? transcript()
-        : selectTranscript(segments),
+      {
+        raw,
+        selected:
+          error || finalized !== segments.length
+            ? raw
+            : selectTranscript(segments),
+      },
       requested,
       error,
     );

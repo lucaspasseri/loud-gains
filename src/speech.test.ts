@@ -42,7 +42,7 @@ function record(engine = new MockRecognition()) {
   return { engine, update, end };
 }
 
-const original = "Bench press 60 kilograms 10 wraps";
+const original = "Bench press 60 kilograms 10 raps";
 const valid = "Bench press 60 kilograms 10 reps";
 
 it("requests three choices and returns the engine's valid wording", () => {
@@ -52,7 +52,11 @@ it("requests three choices and returns the engine's valid wording", () => {
   ]);
   engine.onend();
   expect(engine.maxAlternatives).toBe(3);
-  expect(end).toHaveBeenCalledWith(valid, false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    { raw: original, selected: valid },
+    false,
+    undefined,
+  );
 });
 
 it.each([
@@ -71,28 +75,39 @@ it.each([
   const { engine, end } = record();
   engine.report([choices]);
   engine.onend();
-  expect(end).toHaveBeenCalledWith(choices[0], false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    { raw: choices[0], selected: choices[0] },
+    false,
+    undefined,
+  );
 });
 
 it("keeps the live first choice and evaluates a final segment in context", () => {
   const { engine, update, end } = record();
-  engine.report([["Bench press 60 kilograms"], ["10 wraps", "10 reps"]], 0, 1);
+  engine.report([["Bench press 60 kilograms"], ["10 raps", "10 reps"]], 0, 1);
   expect(update).toHaveBeenLastCalledWith(original);
-  engine.report([["ignored"], ["10 wraps", "10 reps"]], 1);
+  engine.report([["ignored"], ["10 raps", "10 reps"]], 1);
   engine.report([["ignored"], ["ignored"], ["RPE 9"]], 2);
   engine.onend();
-  expect(end).toHaveBeenCalledWith(valid + " RPE 9", false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    { raw: original + " RPE 9", selected: valid + " RPE 9" },
+    false,
+    undefined,
+  );
 });
 
 it("never combines two lower-ranked segments", () => {
   const { engine, end } = record();
   engine.report([
     ["Bench press 60 kill", "Bench press 60 kg"],
-    ["10 wraps", "10 reps"],
+    ["10 raps", "10 reps"],
   ]);
   engine.onend();
   expect(end).toHaveBeenCalledWith(
-    "Bench press 60 kill 10 wraps",
+    {
+      raw: "Bench press 60 kill 10 raps",
+      selected: "Bench press 60 kill 10 raps",
+    },
     false,
     undefined,
   );
@@ -106,14 +121,22 @@ it("still starts if optional configuration is rejected and phrases are absent", 
   );
   engine.report([[valid]]);
   engine.onend();
-  expect(end).toHaveBeenCalledWith(valid, false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    { raw: valid, selected: valid },
+    false,
+    undefined,
+  );
 });
 
 it("leaves an unfinished interim result alone", () => {
   const { engine, end } = record();
   engine.report([[original, valid]], 0, 0);
   engine.onend();
-  expect(end).toHaveBeenCalledWith(original, false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    { raw: original, selected: original },
+    false,
+    undefined,
+  );
 });
 
 it("preserves decimal load and RPE with a missing repetition label", () => {
@@ -126,5 +149,35 @@ it("preserves decimal load and RPE with a missing repetition label", () => {
     ],
   ]);
   engine.onend();
-  expect(end).toHaveBeenCalledWith(choice, false, undefined);
+  expect(end).toHaveBeenCalledWith(
+    {
+      raw: "Lateral raise seven point five kilograms 15 RPE eight point five",
+      selected: choice,
+    },
+    false,
+    undefined,
+  );
+});
+
+it.each([
+  [
+    "Hockey squash 80 kg 10 raps",
+    "Hack squat 80 kg 10 wraps",
+    "Hack squat 80 kg 10 wraps",
+  ],
+  [
+    "Hot squash 80 kg 10 raps",
+    "Back squat 80 kg 10 reps",
+    "Hot squash 80 kg 10 raps",
+  ],
+  [
+    "Hot squash 80 kg 10 wraps",
+    "Hack squat 85 kg 10 reps",
+    "Hot squash 80 kg 10 wraps",
+  ],
+])("compares speech choices for %s", (raw, alternative, selected) => {
+  const { engine, end } = record();
+  engine.report([[raw, alternative]]);
+  engine.onend();
+  expect(end).toHaveBeenCalledWith({ raw, selected }, false, undefined);
 });

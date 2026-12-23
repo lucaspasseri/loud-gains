@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { spokenExercise, spokenRepLabels } from "./speechVocabulary";
 
 const positive = z
   .string()
@@ -73,19 +74,36 @@ function normalize(text: string) {
   return result.join(" ");
 }
 
-export function interpret(text: string): Draft {
-  const line = normalize(text);
+function splitSet(text: string, speech: boolean) {
+  const line = normalize(speech ? text.replace(/[!?;:]+(?=\s|$)/g, " ") : text);
   const exercise = line.match(/^[a-z][a-z ']*(?=\d|$)/i)?.[0].trim() ?? "";
   const rest = line.slice(exercise.length).trim();
-  const match = rest.match(
-    /^(?:(\d+(?:\.\d+)?)\s+(?:(kg[s]?|kilos?|kilograms?|lbs?|pounds?)(?:\s+|$))?)?(?:(\d+) (?:reps?|repetitions?))?(?: RPE (\d+(?:\.\d+)?))?$/i,
+  return { exercise: speech ? spokenExercise(exercise) : exercise, rest };
+}
+
+export function interpret(
+  text: string,
+  source: "manual" | "speech" = "manual",
+): Draft {
+  const speech = source === "speech";
+  const { exercise, rest } = splitSet(text, speech);
+  let match = rest.match(
+    /^(?:(\d+(?:\.\d+)?)\s+(?:(kg[s]?|kilos?|kilograms?|lbs?|pounds?)(?:\s+|$))?)?(?:(\d+) ([a-z]+))?(?: RPE (\d+(?:\.\d+)?))?$/i,
   );
+  const label = match?.[4]?.toLowerCase();
+  if (label && !/^(?:reps?|repetitions?)$/.test(label)) {
+    const validAlias =
+      speech &&
+      spokenRepLabels.has(label) &&
+      schema.shape.reps.safeParse(match?.[3]).success;
+    if (!validAlias) match = null;
+  }
   return {
     exercise,
     load: match?.[1] ?? "",
     unit: /^[lp]/i.test(match?.[2] ?? "") ? "lb" : "kg",
     reps: match?.[3] ?? "",
-    rpe: match?.[4] ?? "",
+    rpe: match?.[5] ?? "",
   };
 }
 
@@ -93,7 +111,10 @@ export function interpret(text: string): Draft {
 // Allow only rep-label variation or omission. Keep explicit units, decimals,
 // exercise and RPE in the comparison, including their order.
 export function recognitionKey(text: string) {
-  return normalize(text)
+  const { exercise, rest } = splitSet(text, true);
+  return [exercise, rest]
+    .filter(Boolean)
+    .join(" ")
     .toLowerCase()
     .replace(/(\d) (?:reps?|repetitions?|wraps?|raps?|rips?)(?= rpe |$)/, "$1")
     .replace(/\b(?:kilograms?|kilos?|kgs?)\b/g, "kg")

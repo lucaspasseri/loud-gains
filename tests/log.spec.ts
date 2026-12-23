@@ -491,3 +491,27 @@ test("stale tabs cannot overwrite a newer workout", async ({
   await other.getByText("Confirm set").click();
   await expect(other.getByText("2 sets", { exact: true })).toBeVisible();
 });
+
+test("segmented speech corrects both fields while preserving the quote until confirmation", async ({
+  page,
+}) => {
+  await connected(page);
+  await page.evaluate(() => {
+    const session = window.sessions[0];
+    session.report(["Hockey"]);
+    session.report(["Hockey", "squash 72.5 kilograms 10", "wraps RPE 8"], 3, 1);
+    session.onend();
+  });
+  await page.clock.runFor(500);
+  await expect(page.locator("blockquote")).toContainText(
+    "Hockey squash 72.5 kilograms 10 wraps RPE 8",
+  );
+  await expect(page.getByLabel("Exercise")).toHaveValue("Hack squat");
+  await expect(page.getByLabel("Load")).toHaveValue("72.5");
+  await expect(page.getByLabel("Reps")).toHaveValue("10");
+  await expect(page.getByLabel("RPE")).toHaveValue("8");
+  await expect(page.getByText("Confirm set")).toBeEnabled();
+  await expect(page.getByText("No sets yet")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No sets yet")).toBeVisible();
+});

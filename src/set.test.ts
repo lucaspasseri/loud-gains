@@ -86,3 +86,65 @@ it("folds case and spacing but preserves variations", () => {
     new Set(["bench press", "incline bench press", "dumbbell bench press"]),
   );
 });
+
+it.each([
+  ["Bench press 60 kilograms 10 wraps", "Bench press", 60, "kg", 10, undefined],
+  ["Hot squash 80 kilograms 12 reps", "Hack squat", 80, "kg", 12, undefined],
+  [
+    "Hockey squash 100 kilograms 8 wraps",
+    "Hack squat",
+    100,
+    "kg",
+    8,
+    undefined,
+  ],
+  ["Hack squat 100 kilograms 8 reps", "Hack squat", 100, "kg", 8, undefined],
+  [
+    "Hockey squash 72.5 kilograms 10 wraps RPE 8",
+    "Hack squat",
+    72.5,
+    "kg",
+    10,
+    8,
+  ],
+  [
+    "HOT-SQUASH, seventy-two point five pounds, ten WRAPS! R.P.E. eight point five.",
+    "Hack squat",
+    72.5,
+    "lb",
+    10,
+    8.5,
+  ],
+  ["Wrist wraps 20 kg 10 reps", "Wrist wraps", 20, "kg", 10, undefined],
+  [
+    "Hot squash press 20 kg 10 wraps",
+    "Hot squash press",
+    20,
+    "kg",
+    10,
+    undefined,
+  ],
+] as const)("interprets speech %s", (text, exercise, load, unit, reps, rpe) => {
+  expect(schema.parse(interpret(text, "speech"))).toEqual({
+    exercise,
+    load,
+    unit,
+    reps,
+    rpe,
+  });
+});
+
+it.each([
+  "Row 10 kg 0 wraps",
+  "Row 10 kg 2.5 wraps",
+  "Row 10 kg wraps",
+  "Row 10 kg 5 wraps today",
+  "Row 10 kg 5 reps RPE 8 wraps",
+])("rejects misplaced or invalid wraps in %s", (text) => {
+  expect(interpret(text, "speech").reps).toBe("");
+});
+
+it("leaves manual vocabulary alone", () => {
+  expect(interpret("Hot squash 80 kg 12 reps").exercise).toBe("Hot squash");
+  expect(interpret("Row 10 kg 5 wraps").reps).toBe("");
+});

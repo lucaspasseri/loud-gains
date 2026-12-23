@@ -137,11 +137,11 @@ export default function Journal() {
     },
     [],
   );
-  function review(value: string) {
+  function review(value: string, draft = interpret(value)) {
     setError("");
     setPhase("Ready");
     setText(value);
-    setDraft(interpret(value));
+    setDraft(draft);
   }
   function record(prefix = "") {
     if (recording.current || reviewTimer.current !== undefined) return;
@@ -157,15 +157,16 @@ export default function Journal() {
         resetPress();
         setPhase("Processing");
       },
-      end(value, requested, reason) {
+      end({ raw, selected }, requested, reason) {
         resetPress();
         recording.current = undefined;
-        const full = combine(value);
+        const full = combine(raw);
+        const draft = interpret(combine(selected), "speech");
         setText(full);
         if (
           reason ||
-          !value ||
-          (!requested && !schema.safeParse(interpret(full)).success)
+          !raw ||
+          (!requested && !schema.safeParse(draft).success)
         ) {
           setPhase("Ready");
           setError(
@@ -175,7 +176,7 @@ export default function Journal() {
                 ? "Microphone or speech access denied. Check permissions or type below."
                 : reason && reason !== "no-speech"
                   ? "Speech recognition failed. Check your microphone and connection or type below."
-                  : !value
+                  : !raw
                     ? "No speech detected. Try again or type your set."
                     : "Recording interrupted. Continue speaking or edit your transcript.",
           );
@@ -184,7 +185,7 @@ export default function Journal() {
         setPhase("Processing");
         reviewTimer.current = window.setTimeout(() => {
           reviewTimer.current = undefined;
-          review(full);
+          review(full, draft);
         }, 150);
       },
     });
