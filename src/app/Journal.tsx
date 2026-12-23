@@ -15,6 +15,8 @@ import { interpret, schema, type Entry, type Draft } from "../set";
 import { createRecording } from "../speech";
 import s from "./journal.module.css";
 
+const HOLD_MS = 300;
+const pressTime = () => performance.now();
 function Wave() {
   return (
     <svg
@@ -60,6 +62,32 @@ export default function Journal() {
   const recording = useRef<ReturnType<typeof createRecording> | undefined>(
     undefined,
   );
+  const [holding, setHolding] = useState(false);
+  const press = useRef<
+    { id: number | string; started: number; timer: number } | undefined
+  >(undefined);
+  function resetPress() {
+    window.clearTimeout(press.current?.timer);
+    press.current = undefined;
+    setHolding(false);
+  }
+  function begin(id: number | string) {
+    if (press.current || busy) return;
+    if (recording.current) return recording.current.finish();
+    press.current = {
+      id,
+      started: pressTime(),
+      timer: window.setTimeout(() => setHolding(true), HOLD_MS),
+    };
+    record(resume ? text.trim() : "");
+  }
+  function release(id: number | string, cancelled = false) {
+    if (press.current?.id !== id) return;
+    const held = pressTime() - press.current.started >= HOLD_MS;
+    resetPress();
+    if (cancelled) cancel();
+    else if (held) recording.current?.finish();
+  }
   const input = useRef<HTMLInputElement>(null);
   const reviewTimer = useRef<number | undefined>(undefined);
   const locked = useRef(false);
@@ -70,6 +98,7 @@ export default function Journal() {
   useEffect(
     () => () => {
       recording.current?.cancel();
+      window.clearTimeout(press.current?.timer);
       window.clearTimeout(reviewTimer.current);
     },
     [],
@@ -91,8 +120,12 @@ export default function Journal() {
     const session = createRecording({
       listening: () => setPhase("Listening"),
       update: (value) => setText(combine(value)),
-      processing: () => setPhase("Processing"),
+      processing: () => {
+        resetPress();
+        setPhase("Processing");
+      },
       end(value, requested, reason) {
+        resetPress();
         recording.current = undefined;
         const full = combine(value);
         setText(full);
@@ -127,6 +160,7 @@ export default function Journal() {
   }
   function cancel() {
     if (!recording.current) return;
+    resetPress();
     recording.current.cancel();
     recording.current = undefined;
     setText("");
@@ -254,11 +288,31 @@ export default function Journal() {
                     ? "Continue"
                     : "Record set"
             }
-            onClick={() =>
-              listening
-                ? recording.current?.finish()
-                : record(resume ? text.trim() : "")
-            }
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              begin(e.pointerId);
+            }}
+            onPointerUp={(e) => release(e.pointerId)}
+            onPointerCancel={(e) => release(e.pointerId, true)}
+            onLostPointerCapture={(e) => release(e.pointerId, true)}
+            onKeyDown={(e) => {
+              if (e.key !== " " && e.key !== "Enter") return;
+              e.preventDefault();
+              if (!e.repeat) begin(e.key);
+            }}
+            onKeyUp={(e) => release(e.key)}
+            onBlur={() => {
+              if (typeof press.current?.id === "string")
+                release(press.current.id, true);
+            }}
+            onClick={(e) => {
+              // Pointer clicks have a positive click count. Keep assistive activation.
+              if (e?.detail || press.current) return;
+              if (listening) recording.current?.finish();
+              else record(resume ? text.trim() : "");
+            }}
           >
             {listening ? (
               <Square fill="currentColor" size={36} />
@@ -268,12 +322,14 @@ export default function Journal() {
           </button>
           <h1>
             {listening || busy
-              ? phase + "…"
+              ? holding
+                ? "Release to finish"
+                : phase + "…"
               : resume
                 ? "Continue"
                 : error
                   ? "Tap to retry"
-                  : "Tap to speak"}
+                  : "Tap or hold"}
           </h1>
           {listening || busy ? (
             <>
@@ -281,7 +337,9 @@ export default function Journal() {
                 {text ||
                   (busy
                     ? "Finishing recording…"
-                    : "Tap again to finish · 15 s limit")}
+                    : holding
+                      ? "Speak now · 15 s limit"
+                      : "Tap again to finish · 15 s limit")}
               </p>
               {listening && (
                 <button
@@ -309,7 +367,7 @@ export default function Journal() {
               )}
             </>
           ) : (
-            <p>Try “Bench press, 60 kilos, 10 reps”</p>
+            <p>Tap to record or hold to speak.</p>
           )}
           <form
             hidden={listening || busy}

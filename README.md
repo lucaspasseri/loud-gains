@@ -47,7 +47,11 @@ Run this checklist in desktop Chrome, mobile Chrome and mobile Safari where avai
 5. Let a recording reach 15 seconds. Check for review with available speech or retry if silent. If the browser ends early, verify complete speech opens review and partial speech offers Continue and Edit transcript. Continue should retain the previous words and start only on tap.
 6. Check that Cancel clears speech and releases the mic. Immediately start another recording and check for stale words. Change a weight, confirm twice quickly, verify one row and undo. Deny permission in site settings and try typing. Repeat in gym noise and note delay and taps needed.
 
-The browser must expose SpeechRecognition or webkitSpeechRecognition and have a functioning recognition service. Support varies. Recording starts only on tap, requests continuous US English recognition with interim results and requests a stop at 15 seconds. Finalization waits up to two more seconds for late results. Browsers can disconnect earlier. The app never restarts recognition automatically. The browser may send audio to an external service and require internet. The app does not store audio or send sets to a server. The waveform indicates state, not measured volume.
+The browser must expose SpeechRecognition or webkitSpeechRecognition and have a functioning recognition service. Support varies. Recording starts on press, requests continuous US English recognition with interim results and requests a stop at 15 seconds. Finalization waits up to two more seconds for late results. Browsers can disconnect earlier. The app never restarts recognition automatically. The browser may send audio to an external service and require internet. The app does not store audio or send sets to a server. The waveform indicates state, not measured volume.
+
+7. Hold the mic through pauses, slide outside and release. Check delayed permission, interruptions, a quick tap, keyboard Space and Enter, and the 15-second limit while holding.
+
+Pointer capture keeps releases outside the button. Space and Enter follow the same 300 ms threshold (HOLD_MS in Journal). Release after a hold requests stop even during startup. Cancellation discards the gesture.
 
 ## Architecture and next steps
 
@@ -56,4 +60,12 @@ The browser must expose SpeechRecognition or webkitSpeechRecognition and have a 
 - src/set.ts keeps English normalization and interpretation separate from the Zod rules for an acceptable set. Both run in the browser and in Vitest without React. Set numbers count matching names ignoring case and whitespace within the tab. There is no alias matching or persistent identity yet.
 - A Server Action might eventually handle an authenticated sync mutation and a Route Handler could serve an export to another client. Neither adds value for temporary local records.
 
-Validate voice usability first. Phase 2 would add IndexedDB via Dexie, workout boundaries, exercise identity, context, edits and backup. Phase 3 would compare prior workouts. Later gym trials should guide further work.
+## Roadmap
+
+- 1.1 Continuous speech recognition
+- 1.2 Hold-to-speak
+- 1.3 Local workout persistence
+- 1.4 Contextual exercise recognition
+- 1.5 Previous performance comparison
+- 2.0 Database, authentication and synchronization
+- 2.1 Progress visualization

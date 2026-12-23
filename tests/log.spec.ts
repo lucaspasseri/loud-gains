@@ -132,14 +132,14 @@ declare global {
     sessions: Session[];
   }
 }
-async function connected(page: Page) {
+async function connected(page: Page, tap = true) {
   await page.addInitScript(
     `window.sessions=[]; window.SpeechRecognition=undefined; window.webkitSpeechRecognition=${Session.toString()}`,
   );
   await page.goto("/");
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 2000));
-  await page.getByLabel("Record set").click();
+  if (tap) await page.getByLabel("Record set").click();
 }
 const bench = ["Bench press", "60 kilograms", "10 repetitions"];
 test("pauses and finalized segments wait for finish and late RPE", async ({
@@ -289,3 +289,83 @@ test("consecutive recordings keep separate transcripts and require confirmation"
   }
   await expect(page.getByText("2 sets", { exact: true })).toBeVisible();
 });
+
+for (const mode of [
+  "outside",
+  "cancel",
+  "limit",
+  "interrupt",
+  "permission",
+  "keyboard",
+  "tap",
+]) {
+  test("mic gesture " + mode, async ({ page }) => {
+    await connected(page, false);
+    const mic = page.getByLabel("Record set");
+    if (mode === "permission")
+      await page.evaluate(() => {
+        (
+          window as unknown as { webkitSpeechRecognition: typeof Session }
+        ).webkitSpeechRecognition.prototype.start = function () {
+          window.sessions.push(this);
+        };
+      });
+    await mic.focus();
+    if (mode === "keyboard") await page.keyboard.down(" ");
+    else {
+      await mic.hover();
+      await page.mouse.down();
+    }
+    const state = () =>
+      page.evaluate(() => window.sessions.map((s) => s.stops));
+    expect(await state()).toEqual([0]);
+    if (mode === "tap") {
+      await page.clock.runFor(100);
+      await page.mouse.up();
+      await page.clock.runFor(500);
+      expect(await state()).toEqual([0]);
+      await page.getByLabel("Finish recording").click();
+      expect(await state()).toEqual([1]);
+      return;
+    }
+    await page.clock.runFor(350);
+    await expect(page.getByText("Release to finish")).toBeVisible();
+    if (mode === "cancel") {
+      await page
+        .getByLabel("Finish recording")
+        .dispatchEvent("pointercancel", { pointerId: 1 });
+      await page.mouse.up();
+      expect(await page.evaluate(() => window.sessions[0].aborts)).toBe(1);
+      await expect(page.getByLabel("Record set")).toBeVisible();
+      return;
+    }
+    if (mode === "interrupt") {
+      await page.evaluate(() => {
+        window.sessions[0].report(["Bench"]);
+        window.sessions[0].onend();
+      });
+      await page.mouse.up();
+      await expect(page.getByLabel("Set transcript")).toHaveValue("Bench");
+      return;
+    }
+    if (mode !== "permission")
+      await page.evaluate((b) => window.sessions[0].report(b), bench);
+    await page.clock.runFor(mode === "limit" ? 14650 : 3000);
+    expect(await state()).toEqual([mode === "limit" ? 1 : 0]);
+    if (mode === "keyboard") await page.keyboard.up(" ");
+    else {
+      await page.mouse.move(5, 5);
+      await page.mouse.up();
+    }
+    expect(await state()).toEqual([1]);
+    await page.evaluate((b) => {
+      const s = window.sessions[0];
+      s.onstart?.();
+      s.report([...b, "RPE 8"]);
+      s.onend();
+    }, bench);
+    await page.clock.runFor(300);
+    await expect(page.getByLabel("RPE")).toHaveValue("8");
+    await expect(page.getByText("No sets yet")).toBeVisible();
+  });
+}
