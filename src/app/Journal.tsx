@@ -29,6 +29,8 @@ import s from "./journal.module.css";
 const preferenceKey = "loud-gains.engine";
 const HOLD_MS = 300;
 const pressTime = () => performance.now();
+const example = "“Bench press, 60 kilos, 10 reps.”";
+
 function Wave() {
   return (
     <svg
@@ -130,6 +132,12 @@ export default function Journal() {
   const history =
     data?.workouts.filter((w) => w.finishedAt !== undefined).reverse() ?? [];
 
+  const firstVisit = !sets.length && !history.length;
+  const readyHeading = firstVisit
+    ? "Log your lifts by voice"
+    : sets.length
+      ? "Log another set"
+      : "Start a new workout";
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   type Engine = "Browser" | "Whisper";
@@ -585,13 +593,16 @@ export default function Journal() {
                   ? "Release to finish"
                   : phase + "…"
                 : !voiceReady
-                  ? "Type a set"
+                  ? "Type your set"
                   : resume
                     ? "Continue"
                     : error
                       ? "Tap to retry"
-                      : "Tap or hold"}
+                      : readyHeading}
           </h1>
+          {firstVisit && !blocked && !error && !listening && !busy && (
+            <div className={s.example}>{example}</div>
+          )}
           {listening || busy ? (
             <>
               <p aria-live="polite">
@@ -658,7 +669,7 @@ export default function Journal() {
               {starting
                 ? "You can type your set now."
                 : voiceReady
-                  ? "Tap to record or hold to speak."
+                  ? "Tap to start and stop, or hold to speak."
                   : "Enter your set below and press the arrow."}
             </p>
           )}
@@ -670,14 +681,19 @@ export default function Journal() {
             }}
           >
             <Keyboard size={22} />
-            <input
-              ref={input}
-              aria-label="Set transcript"
-              disabled={listening || busy || saving}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Or type your set here…"
-            />
+            <label className={s.transcript}>
+              <input
+                ref={input}
+                aria-label="Set transcript"
+                disabled={listening || busy || saving}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder=" "
+              />
+              <span aria-hidden>
+                {voiceReady ? "Or type your set" : "Type your set"}
+              </span>
+            </label>
             <button
               type="submit"
               aria-label="Review set"
@@ -755,13 +771,12 @@ export default function Journal() {
         </button>
         <h2>Logging a set</h2>
         <p>
-          Tap the mic and say “Squat, 100 kilos, 8 reps, RPE 9” and tap again to
-          finish within 15 seconds. Or type it and press the arrow. Load
-          defaults to kg. Pounds work too.
+          Tap the mic and say {example} Tap again to finish within 15 seconds.
+          Or type it and press the arrow. Load defaults to kg. Pounds work too.
         </p>
         <p>
-          RPE is your perceived effort from 1 to 10, including half points. You
-          can leave it blank.
+          You can add “RPE 9” after the reps. RPE is your perceived effort from
+          1 to 10, including half points. You can leave it blank.
         </p>
         <p>
           Review each field before confirming. Confirmed sets stay in this
@@ -787,7 +802,9 @@ export default function Journal() {
           <div className={s.empty}>
             <Dumbbell size={27} />
             <strong>No sets yet</strong>
-            <p>Speak or type to log your first set.</p>
+            <p>
+              Review each set before saving. Compare it with your last workout.
+            </p>
           </div>
         ) : (
           <>

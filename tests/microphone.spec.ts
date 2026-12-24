@@ -75,6 +75,7 @@ const ready = "Microphone ready. Tap or hold to record.";
 test("denial, continued denial and retry without Permissions API, then a single recording", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
   const counts = await setup(page);
   await page.getByLabel("Record set").click();
   await expect(page.getByText(/Microphone access denied/)).toBeVisible();
@@ -98,6 +99,13 @@ test("denial, continued denial and retry without Permissions API, then a single 
   await expect(button).toBeFocused();
   await page.getByLabel("Open microphone help").press("Enter");
   await dialog.getByText("Safari on iPhone").click();
+  await dialog.getByText("Chrome on iPhone").click();
+  await dialog.getByText("Other browsers").click();
+  await dialog.getByText("Type instead").scrollIntoViewIfNeeded();
+  await expect(dialog.getByText("Type instead")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText("Try microphone again")).toBeInViewport({
+    ratio: 1,
+  });
   await shot("help");
   expect(await counts()).toEqual([1, 0, 0, 0]);
   const retry = dialog.getByText("Try microphone again");

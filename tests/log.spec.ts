@@ -268,9 +268,25 @@ test("cancel, rapid new recording, stale events and service failure", async ({
 test("consecutive recordings keep separate transcripts and require confirmation", async ({
   page,
 }) => {
-  await connected(page);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await connected(page, false);
+  const example = page.getByText("“Bench press, 60 kilos, 10 reps.”", {
+    exact: true,
+  });
+  await expect(
+    page.getByRole("heading", { name: "Log your lifts by voice" }),
+  ).toBeInViewport();
+  await expect(example).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Set transcript")).toHaveValue("");
+  await expect(
+    page.getByText("Or type your set", { exact: true }),
+  ).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(page.getByLabel("Review set")).toBeDisabled();
   for (const [i, exercise] of ["Bench press", "Squat"].entries()) {
-    if (i) await page.getByLabel("Record set").click();
+    if (i) await expect(example).toBeHidden();
+    await page.getByLabel("Record set").click();
     await page.evaluate(
       ({ i, exercise }) => {
         window.sessions[i].report([exercise + ", 60 kilograms, 10 reps."]);
