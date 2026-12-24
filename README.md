@@ -84,7 +84,13 @@ Chromium [rejects phrase hints outside local recognition](https://github.com/chr
 
 ## Phase 1.3.3 · Whisper evaluation
 
-Whisper is preferred unless you select Browser. The server integration stays disabled by default. When Whisper is unavailable, Browser can temporarily take over without changing the saved preference. After a failure, Browser retry starts a fresh recording only on request. It records one clip on the device and sends it through the local Next.js server to Cloudflare only after stop. There is no interim text. Both engines use the same speech normalization, interpreter, validation and editable review. Only **Confirm set** writes the reviewed fields to IndexedDB.
+Whisper is preferred unless you select Browser. The server integration stays disabled by default. When Whisper is unavailable, Browser can temporarily take over without changing the saved preference. After a failure, Browser retry starts a fresh recording only on request. It records one clip on the device and sends it through the same-origin Next.js server to Cloudflare only after stop. There is no interim text. Both engines use the same speech normalization, interpreter, validation and editable review. Only **Confirm set** writes the reviewed fields to IndexedDB.
+
+### Public Vercel release
+
+Keep the same Production hostname for IndexedDB. Deploy the app and Node.js route together with the CLI using the region in `vercel.json`. Before enabling Whisper, verify Workers Free and publish a Vercel Firewall rule matching both POST and the path `/api/transcribe`. Limit each IP to ten requests per 60-second window with a 429 response. GET checks configuration only. The rule cannot guarantee remaining quota.
+
+Set the three server variables below in Production only and mark the token sensitive. To disable Whisper, remove the enable flag and redeploy the same revision. For immediate containment, block transcription POSTs at the firewall. Keep environment files, recordings and test data out of deployments.
 
 ### Configure locally
 
@@ -95,7 +101,7 @@ Whisper is preferred unless you select Browser. The server integration stays dis
 
 The capture preference is WebM/Opus, WebM, then MP4 depending on MediaRecorder support. The server uses [Base64 audio](https://developers.cloudflare.com/workers-ai/guides/tutorials/build-a-workers-ai-whisper-with-chunking/) in JSON for [Whisper Large V3 Turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) with English transcription and one fixed vocabulary prompt. Chrome tests use synthetic audio, real WebM recording and mocked HTTP responses. Vitest mocks Cloudflare and checks request construction. Neither suite establishes live decoder compatibility, authentication, cost, accuracy or latency.
 
-Clips last up to 15 seconds. The route checks local host, origin, app header, MIME type, container signature and a 1 MiB body cap. It allows ten submissions per rolling minute per process and times out Cloudflare after 15 seconds. The client allows 20 seconds for finalization and upload. These local checks do not authenticate callers or enforce an account-wide budget. There are no automatic retries. Cancel before finishing to prevent upload. Cancelling processing ignores late results but cannot retract audio already sent or recover quota. The app keeps audio and raw text in memory only, disables response caching and logs neither. See [Cloudflare data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) for operational metadata and retention exceptions.
+Clips last up to 15 seconds. The route checks origin, app header, MIME type, container signature and a 1 MiB raw body cap. Outside Vercel Production it also requires a loopback host and limits submissions to ten per rolling minute per process. Cloudflare requests time out after 15 seconds. The client allows 20 seconds for finalization and upload. These local checks do not authenticate callers or enforce an account-wide budget. There are no automatic retries. Cancel before finishing to prevent upload. Cancelling processing ignores late results but cannot retract audio already sent or recover quota. The app keeps audio and raw text in memory only, disables response caching and logs neither. See [Cloudflare data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) for operational metadata and retention exceptions.
 
 ### Two-speaker comparison
 

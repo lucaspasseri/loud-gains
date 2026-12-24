@@ -34,11 +34,14 @@ async function setup(page: Page, status = 200, text = quote) {
       }
       return send(url, init);
     };
+    let microphoneRequests = 0;
+    Object.assign(window, { microphoneRequests: () => microphoneRequests });
     // Real MediaRecorder with synthetic input. Never open a physical microphone.
     const context = new AudioContext();
     Object.defineProperty(navigator, "mediaDevices", {
       value: {
         async getUserMedia() {
+          microphoneRequests++;
           await context.resume();
           const source = context.createOscillator();
           const destination = context.createMediaStreamDestination();
@@ -65,6 +68,14 @@ async function setup(page: Page, status = 200, text = quote) {
   );
 
   await expect(page.getByText(/sends completed audio/)).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      (
+        window as Window & { microphoneRequests?: () => number }
+      ).microphoneRequests?.(),
+    ),
+  ).toBe(0);
+  expect(uploads).toBe(0);
   return { uploads: () => uploads, respond: pending.resolve };
 }
 async function tap(page: Page) {
@@ -127,7 +138,9 @@ test("quota error leaves Whisper selected and Browser usable", async ({
 }) => {
   const mock = await setup(page, 429);
   mock.respond();
+  await page.getByLabel("Set transcript").fill("Curl");
   await tap(page);
+  await expect(page.getByLabel("Set transcript")).toHaveValue("Curl");
   await expect(page.getByText(/free quota reached/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Whisper" })).toHaveAttribute(
     "aria-pressed",

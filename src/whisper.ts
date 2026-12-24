@@ -17,7 +17,7 @@ async function checkServer(signal: AbortSignal) {
   });
   const { status } = await response.json();
   if (response.ok && status === "available") return "";
-  if (status === "local") return "Whisper is available on localhost only.";
+  if (status === "local") return "Whisper is unavailable on this host.";
   if (status === "disabled") return "Whisper is disabled on this server.";
   if (status === "unconfigured") return "Whisper needs Cloudflare credentials.";
   return unavailable;
@@ -29,7 +29,7 @@ export async function whisperAvailability(controller?: AbortController) {
   let timer: number | undefined;
   try {
     if (!controller || window.isSecureContext === false || !recordingFormat())
-      return "Whisper needs microphone recording support on localhost.";
+      return "Whisper needs microphone recording support in a secure browser.";
     // Settle even if the service ignores cancellation.
     const timeout = new Promise<string>((resolve) => {
       timer = window.setTimeout(() => {
@@ -48,7 +48,7 @@ export async function whisperAvailability(controller?: AbortController) {
 const errors: Record<number, string> = {
   400: "Empty recording. Speak after Listening appears.",
   401: "Check Cloudflare credentials and Workers AI permissions.",
-  403: "Use Whisper from localhost.",
+  403: "Whisper request blocked. Try Browser or type below.",
   413: "Recording too large. Try a shorter set.",
   415: "Unsupported audio. Try Browser or type below.",
   422: "No usable transcript. Try again or type below.",

@@ -21,6 +21,7 @@ function request(body: BodyInit = audio, headers = {}, signal?: AbortSignal) {
 let route: typeof import("./route");
 beforeEach(async () => {
   vi.resetModules();
+  vi.stubEnv("VERCEL_ENV", undefined);
   vi.stubEnv("ENABLE_CLOUDFLARE_WHISPER", "true");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", account);
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-token");
@@ -50,6 +51,9 @@ test("rejects foreign, empty, oversized and mislabeled requests before inference
     [request(audio, { "content-type": "video/mp4" }), 415],
     [request(audio, { "content-type": "audio/mp4" }), 415],
     [request(""), 400],
+    [request(audio.slice(0, 4)), 415],
+    [request("0000ftyp", { "content-type": "audio/mp4" }), 415],
+    [request(audio, { "content-type": "multipart/form-data" }), 415],
     [request(new Uint8Array(maxBytes + 1)), 413],
     [request(audio, { "content-length": String(maxBytes + 1) }), 413],
   ] as const)
@@ -131,4 +135,25 @@ test("limits even valid MP4 submissions across callers", async () => {
     expect(result.status).toBe(i === 10 ? 429 : 200);
   }
   expect(upstream).toHaveBeenCalledTimes(10);
+});
+
+test("public production checks never infer and uploads require same HTTPS origin", async () => {
+  const headers = { host: "example.com", origin: "https://example.com" };
+  vi.stubEnv("VERCEL_ENV", "preview");
+  expect((await route.POST(request(audio, headers))).status).toBe(403);
+  vi.stubEnv("VERCEL_ENV", "production");
+  expect(await route.GET(request(audio, headers)).json()).toEqual({
+    status: "available",
+  });
+  expect(
+    (
+      await route.POST(
+        request(audio, { ...headers, origin: "http://example.com" }),
+      )
+    ).status,
+  ).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  upstream.mockResolvedValue(new Response(null, { status: 429 }));
+  expect((await route.POST(request(audio, headers))).status).toBe(429);
+  expect(upstream).toHaveBeenCalledTimes(1);
 });

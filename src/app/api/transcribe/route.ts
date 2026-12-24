@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { formats, maxBytes } from "../../../audio";
 
+export const runtime = "nodejs";
+
 const prompt =
   "Strength training and weightlifting. Bench press, back squat, hack squat, Romanian deadlift, lateral raise, leg press, shoulder press, pull-up, dumbbell curl. Kilograms, pounds, repetitions, reps and RPE.";
 const responseSchema = z.object({
@@ -20,7 +22,11 @@ function fail(status: number) {
 
 function configuration(request: Request) {
   const host = request.headers.get("host") ?? "";
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return "local";
+  if (
+    process.env.VERCEL_ENV !== "production" &&
+    !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)
+  )
+    return "local";
   if (process.env.ENABLE_CLOUDFLARE_WHISPER !== "true") return "disabled";
   const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
   const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
@@ -61,6 +67,7 @@ async function readAudio(request: Request) {
   if (!size) return fail(400);
   const bytes = Buffer.concat(chunks);
   const webm = request.headers.get("content-type")!.startsWith("audio/webm");
+  if (bytes.length <= (webm ? 4 : 8)) return fail(415);
   if (
     webm
       ? bytes.toString("hex", 0, 4) !== "1a45dfa3"
@@ -73,8 +80,11 @@ async function readAudio(request: Request) {
 export async function POST(request: Request) {
   const config = configuration(request);
   if (typeof config === "string") return fail(config === "local" ? 403 : 503);
-  const origin =
-    new URL(request.url).protocol + "//" + request.headers.get("host");
+  const protocol =
+    process.env.VERCEL_ENV === "production"
+      ? "https:"
+      : new URL(request.url).protocol;
+  const origin = protocol + "//" + request.headers.get("host");
   if (
     request.headers.get("origin") !== origin ||
     request.headers.get("x-loud-gains") !== "whisper"
@@ -84,7 +94,7 @@ export async function POST(request: Request) {
     return fail(415);
   if (Number(request.headers.get("content-length")) > maxBytes)
     return fail(413);
-  if (limited()) return fail(429);
+  if (process.env.VERCEL_ENV !== "production" && limited()) return fail(429);
   const audio = await readAudio(request).catch(() => fail(400));
   if (audio instanceof Response) return audio;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15000)]);
