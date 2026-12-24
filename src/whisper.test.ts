@@ -83,7 +83,7 @@ test.each(["finish", "cancel"] as const)(
 test("permission denied explains recovery", async () => {
   getUserMedia.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
   await createWhisperRecording(events).start();
-  expect(events.end.mock.calls[0][2]).toMatch(/denied/);
+  expect(events.end.mock.calls[0][2]).toBe("not-allowed");
 });
 test.each([0, maxBytes + 1])("rejects recording of %i bytes", async (size) => {
   const session = createWhisperRecording(events);
@@ -120,5 +120,20 @@ test.each(["cancel", "timeout"])(
     expect(events.end).toHaveBeenCalledTimes(mode === "cancel" ? 0 : 1);
     if (mode === "timeout")
       expect(events.end.mock.calls[0][2]).toMatch(/timed out/);
+  },
+);
+
+test.each([
+  ["NotFoundError", /unavailable/],
+  ["NotReadableError", /unavailable/],
+  ["AbortError", /interrupted/],
+  ["NotSupportedError", /Unsupported/],
+] as const)(
+  "distinguishes %s from permission denial",
+  async (name, message) => {
+    getUserMedia.mockRejectedValueOnce(new DOMException("", name));
+    await createWhisperRecording(events).start();
+    expect(events.end.mock.calls[0][2]).toMatch(message);
+    expect(upload).not.toHaveBeenCalled();
   },
 );

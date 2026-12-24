@@ -21,6 +21,7 @@ import {
   type Change,
   type JournalData,
 } from "../workouts";
+import MicrophoneHelp from "./MicrophoneHelp";
 import Progress from "./Progress";
 import { achievement } from "../progress";
 import s from "./journal.module.css";
@@ -174,6 +175,15 @@ export default function Journal() {
   const [phase, setPhase] = useState<
     "Ready" | "Starting" | "Listening" | "Processing"
   >("Ready");
+  const [blocked, setBlocked] = useState(false);
+  const [showMicHelp, setShowMicHelp] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const mic = useRef<HTMLButtonElement>(null);
+  const helpClick = useRef(false);
+  function openMicHelp(button: HTMLButtonElement) {
+    button.focus();
+    setShowMicHelp(true);
+  }
   const [error, setError] = useState("");
   const recording = useRef<ReturnType<typeof createRecording> | undefined>(
     undefined,
@@ -229,6 +239,7 @@ export default function Journal() {
   function record(prefix = "", source: Engine = engine) {
     if (recording.current || reviewTimer.current !== undefined) return;
     setError("");
+    setChecked(false);
     beforeCapture.current = text;
     setText(prefix);
     setUsed(source);
@@ -249,6 +260,12 @@ export default function Journal() {
       end({ raw, selected }, requested, reason) {
         resetPress();
         recording.current = undefined;
+        if (reason === "not-allowed") {
+          setText(beforeCapture.current);
+          setPhase("Ready");
+          setBlocked(true);
+          return;
+        }
         const full = combine(raw);
         const draft = interpret(combine(selected), "speech");
         setText(full);
@@ -263,7 +280,7 @@ export default function Journal() {
               ? reason
               : reason === "unavailable"
                 ? "Speech recognition is unavailable in this browser. Type your set below."
-                : reason === "not-allowed" || reason === "service-not-allowed"
+                : reason === "service-not-allowed"
                   ? "Microphone or speech access denied. Check permissions or type below."
                   : reason && reason !== "no-speech"
                     ? "Speech recognition failed. Check your microphone and connection or type below."
@@ -295,6 +312,7 @@ export default function Journal() {
   const resume = Boolean(error && text.trim());
   function micStatus() {
     if (starting) return "Starting Loud Gains…";
+    if (blocked) return "Microphone blocked";
     if (error) return resume ? "Interrupted" : "Error";
     if (saving) return "Saving…";
     if (!voiceReady)
@@ -491,7 +509,7 @@ export default function Journal() {
         <section className={s.recorder} data-active={listening}>
           <div className={s.top}>
             <span role="status">
-              {voiceReady && !error && <i />}
+              {voiceReady && !blocked && !error && <i />}
               {micStatus()}
             </span>
             <button
@@ -504,20 +522,25 @@ export default function Journal() {
           </div>
           <Wave />
           <button
+            ref={mic}
             className={s.mic}
             disabled={busy || saving || !voiceReady}
             aria-label={
-              listening
-                ? "Finish recording"
-                : busy
-                  ? "Processing recording"
-                  : resume
-                    ? "Continue"
-                    : "Record set"
+              blocked
+                ? "Open microphone help"
+                : listening
+                  ? "Finish recording"
+                  : busy
+                    ? "Processing recording"
+                    : resume
+                      ? "Continue"
+                      : "Record set"
             }
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               if (!e.isPrimary || e.button !== 0) return;
+              helpClick.current = blocked;
+              if (blocked) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               begin(e.pointerId);
             }}
@@ -525,6 +548,7 @@ export default function Journal() {
             onPointerCancel={(e) => release(e.pointerId, true)}
             onLostPointerCapture={(e) => release(e.pointerId, true)}
             onKeyDown={(e) => {
+              if (blocked) return;
               if (e.key !== " " && e.key !== "Enter") return;
               e.preventDefault();
               if (!e.repeat) begin(e.key);
@@ -535,6 +559,12 @@ export default function Journal() {
                 release(press.current.id, true);
             }}
             onClick={(e) => {
+              if (blocked) {
+                // A denial can arrive between pointerdown and click.
+                if (!e.detail || helpClick.current)
+                  openMicHelp(e.currentTarget);
+                return;
+              }
               // Pointer clicks have a positive click count. Keep assistive activation.
               if (e?.detail || press.current) return;
               if (listening) recording.current?.finish();
@@ -548,17 +578,19 @@ export default function Journal() {
             )}
           </button>
           <h1>
-            {listening || busy
-              ? holding
-                ? "Release to finish"
-                : phase + "…"
-              : !voiceReady
-                ? "Type a set"
-                : resume
-                  ? "Continue"
-                  : error
-                    ? "Tap to retry"
-                    : "Tap or hold"}
+            {blocked
+              ? "Enable your mic"
+              : listening || busy
+                ? holding
+                  ? "Release to finish"
+                  : phase + "…"
+                : !voiceReady
+                  ? "Type a set"
+                  : resume
+                    ? "Continue"
+                    : error
+                      ? "Tap to retry"
+                      : "Tap or hold"}
           </h1>
           {listening || busy ? (
             <>
@@ -584,6 +616,20 @@ export default function Journal() {
                 </button>
               )}
             </>
+          ) : blocked ? (
+            <>
+              <p role="alert">
+                Microphone access denied. Check permissions or type below.
+              </p>
+              <button
+                className={s.secondary}
+                onClick={(e) => openMicHelp(e.currentTarget)}
+              >
+                Microphone help
+              </button>
+            </>
+          ) : checked ? (
+            <p aria-live="polite">Microphone ready. Tap or hold to record.</p>
           ) : error ? (
             <>
               <p role="alert">{error}</p>
@@ -690,6 +736,18 @@ export default function Journal() {
               : !checking && "Voice unavailable. Type your set above."}
           </small>
         </section>
+      )}
+      {showMicHelp && (
+        <MicrophoneHelp
+          onDismiss={(action) => {
+            setShowMicHelp(false);
+            if (action === "ready") {
+              setBlocked(false);
+              setChecked(true);
+              mic.current?.focus();
+            } else if (action === "type") input.current?.focus();
+          }}
+        />
       )}
       <dialog ref={help}>
         <button aria-label="Close" onClick={() => help.current?.close()}>

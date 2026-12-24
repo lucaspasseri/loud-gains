@@ -58,6 +58,22 @@ const errors: Record<number, string> = {
 };
 const network = "Whisper failed. Check your connection or use Browser.";
 
+export function microphoneError(error: unknown) {
+  switch (error instanceof DOMException && error.name) {
+    case "NotAllowedError":
+      return "not-allowed";
+    case "NotFoundError":
+    case "NotReadableError":
+      return "Microphone unavailable. Check your device or close other apps using it.";
+    case "AbortError":
+      return "Microphone request interrupted. Try again.";
+    case "NotSupportedError":
+      return errors[415];
+    default:
+      return "Cannot start recording. Check your microphone or use Browser.";
+  }
+}
+
 export function createWhisperRecording(events: Events) {
   let state:
     "idle" | "starting" | "listening" | "stopping" | "uploading" | "closed" =
@@ -157,11 +173,9 @@ export function createWhisperRecording(events: Events) {
       events.listening();
     } catch (error) {
       end(
-        error instanceof DOMException && error.name === "NotAllowedError"
-          ? "Microphone access denied. Check permissions or type below."
-          : error instanceof DOMException && error.name === "NotSupportedError"
-            ? errors[415]
-            : "Cannot start recording. Check your microphone or use Browser.",
+        stream
+          ? "Could not start the audio recorder. Try Browser or type below."
+          : microphoneError(error),
       );
     }
   }

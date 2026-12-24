@@ -438,3 +438,34 @@
     visibility: visible;
   }
 }
+.page .micHelp {
+  margin: auto;
+  max-height: 92dvh;
+  font-size: 15px;
+}
+.micHelp h2 {
+  min-height: 44px;
+}
+.page .micHelp p {
+  margin: 8px 0 14px;
+}
+.micHelp details {
+  border-top: 1px solid var(--line);
+}
+.micHelp summary {
+  cursor: pointer;
+  padding: 14px 0;
+  font-weight: 600;
+}
+.page .micHelp .retry,
+.page .micHelp .type {
+  float: none;
+  width: 100%;
+  font-weight: 600;
+  border-radius: 12px;
+  color: var(--accent);
+}
+.page .micHelp .retry {
+  background: var(--accent);
+  color: white;
+}
