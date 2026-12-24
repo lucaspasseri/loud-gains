@@ -88,7 +88,7 @@ it("folds case and spacing but preserves variations", () => {
 });
 
 it.each([
- [
+  [
     "Bench press, 30 kilos, 10 repetitions.",
     "Bench press",
     30,
@@ -216,5 +216,84 @@ it.each([
     const draft = interpret("Bench press, " + rest, "speech");
     expect(draft).toMatchObject({ exercise: "Bench press", load, reps, rpe });
     expect(schema.safeParse(draft).success).toBe(false);
+  },
+);
+
+it.each([
+  [
+    "Supino reto com quarenta e cinco quilos e dez repetições",
+    "Supino reto",
+    45,
+    10,
+    undefined,
+  ],
+  [
+    "Elevação lateral, 7,5 kg, doze repeticoes, RPE 8,5",
+    "Elevação lateral",
+    7.5,
+    12,
+    8.5,
+  ],
+  ["Rosca direta, dez quilos, uma repetição", "Rosca direta", 10, 1, undefined],
+  [
+    "Leg press 45 graus, 100kg, 12 REPS",
+    "Leg press 45 graus",
+    100,
+    12,
+    undefined,
+  ],
+  ["Bench press, 60 kg, 10 reps", "Bench press", 60, 10, undefined],
+  ["Extensão, 1quilograma,1repeticao!", "Extensão", 1, 1, undefined],
+  [
+    "Remada: TRÊS quilogramas;\n10REPETIÇÕES?".normalize("NFD"),
+    "Remada",
+    3,
+    10,
+    undefined,
+  ],
+  [
+    "Terra, cento e vinte e cinco quilos, oito reps",
+    "Terra",
+    125,
+    8,
+    undefined,
+  ],
+  ["Rosca, 10kg,8rep! RPE8,5", "Rosca", 10, 8, 8.5],
+  ["Rosca, sete vírgula cinco kg, duas repetições", "Rosca", 7.5, 2, undefined],
+] as const)(
+  "shares typed and spoken parsing for %s",
+  (text, exercise, load, reps, rpe) => {
+    for (const source of ["manual", "speech"] as const)
+      expect(schema.parse(interpret(text, source))).toEqual({
+        exercise,
+        load,
+        unit: "kg",
+        reps,
+        rpe,
+      });
+  },
+);
+
+it.each([
+  ["Supino reto, 8 ou 10 repetições", "", "reps"],
+  ["Supino reto, 45 kg, RPE 8", "", undefined],
+  ["Agachamento, 60 kg, 8 ou 10 repetições", "", "reps"],
+  ["Remada, 30 kg, 2,5 repetições", "2.5", undefined],
+  ["Leg press 45 graus, 100kg", "", undefined],
+  ["Remada 30kg 10 repeticoesextras", "", undefined],
+  ["Remada 30kg 8 repetições ou 10 reps", "", "reps"],
+] as const)("requires correction for %s", (text, reps, ambiguous) => {
+  for (const source of ["manual", "speech"] as const) {
+    const draft = interpret(text, source);
+    expect(draft.reps).toBe(reps);
+    expect(draft.ambiguous).toBe(ambiguous);
+    expect(schema.safeParse(draft).success).toBe(false);
+  }
+});
+
+it.each(["Remada com uma mão", "One-arm row", "Elevação".normalize("NFD")])(
+  "keeps the original name %s",
+  (exercise) => {
+    expect(interpret(exercise + ", 30 kg, 10 reps").exercise).toBe(exercise);
   },
 );

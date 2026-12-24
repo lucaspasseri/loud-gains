@@ -523,3 +523,30 @@ test("segmented speech corrects both fields while preserving the quote until con
   await page.reload();
   await expect(page.getByText("No sets yet")).toBeVisible();
 });
+
+test.describe("Portuguese browser locale", () => {
+  test.use({ locale: "pt-BR" });
+  test("reviews Browser speech and typed English in one session", async ({
+    page,
+  }) => {
+    await connected(page);
+    expect(await page.evaluate(() => window.sessions[0])).toMatchObject({
+      lang: "pt-BR",
+    });
+    await page.getByLabel("Finish recording").click();
+    await page.evaluate(() => {
+      const session = window.sessions[0];
+      session.report(["Elevação lateral, 7,5 kg, doze repeticoes, RPE 8,5"]);
+      session.onend();
+    });
+    await page.clock.runFor(1000);
+    await expect(page.getByLabel("Exercise")).toHaveValue("Elevação lateral");
+    await expect(page.getByLabel("Reps")).toHaveValue("12");
+    await expect(page.getByText("Confirm set")).toBeEnabled();
+    await page.getByText("Discard", { exact: true }).click();
+    await page.getByLabel("Set transcript").fill("Bench press, 60 kg, 10 reps");
+    await page.getByLabel("Review set").click();
+    await expect(page.getByLabel("Reps")).toHaveValue("10");
+    await expect(page.getByText("Confirm set")).toBeEnabled();
+  });
+});

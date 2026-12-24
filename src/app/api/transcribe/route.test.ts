@@ -88,7 +88,6 @@ test("sends one fixed Turbo JSON request and returns only uncached text", async 
   });
   expect(JSON.parse(init.body)).toEqual({
     audio: Buffer.from(audio).toString("base64"),
-    language: "en",
     task: "transcribe",
     initial_prompt: expect.stringMatching(/hack squat.*reps and RPE/),
   });

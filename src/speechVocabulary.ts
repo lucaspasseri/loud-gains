@@ -5,7 +5,7 @@ const exercises = new Map([
 ]);
 
 export function spokenExercise(name: string) {
-  return exercises.get(name.toLowerCase()) ?? name;
+  return exercises.get(name.toLowerCase().replaceAll("-", " ")) ?? name;
 }
 
 export const spokenRepLabels = new Set(["wraps"]);

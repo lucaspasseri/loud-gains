@@ -114,7 +114,6 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           audio: audio.toString("base64"),
           task: "transcribe",
-          language: "en",
           initial_prompt: prompt,
         }),
       },

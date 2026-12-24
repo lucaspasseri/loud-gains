@@ -7,7 +7,7 @@ const positive = z
   .transform(Number)
   .pipe(z.number().positive().max(Number.MAX_SAFE_INTEGER));
 export const schema = z.object({
-  exercise: z.string().trim().regex(/[a-z]/i),
+  exercise: z.string().trim().regex(/\p{L}/u),
   load: positive,
   unit: z.enum(["kg", "lb"]),
   reps: positive.pipe(z.int()),
@@ -26,61 +26,91 @@ const small =
     " ",
   );
 const tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
-const numbers = [...small, ...tens, "hundred", "point"];
-const weight = /^(?:kgs?|kilos?|kilograms?|quilos?|lbs?|pounds?)$/i;
-const repLabel = /^(?:reps?|repetitions?)$/i;
+const ptSmall =
+  "zero um dois tres quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove".split(
+    " ",
+  );
+const ptTens =
+  "vinte trinta quarenta cinquenta sessenta setenta oitenta noventa".split(" ");
+const ptHundreds =
+  "cem duzentos trezentos quatrocentos quinhentos seiscentos setecentos oitocentos novecentos".split(
+    " ",
+  );
+const numbers = new Map<string, number>([
+  ["uma", 1],
+  ["duas", 2],
+  ["catorze", 14],
+  ["cento", 100],
+]);
+for (const words of [small, ptSmall])
+  words.forEach((word, i) => numbers.set(word, i));
+for (const words of [tens, ptTens])
+  words.forEach((word, i) => numbers.set(word, (i + 2) * 10));
+ptHundreds.forEach((word, i) => numbers.set(word, (i + 1) * 100));
+
+const weight =
+  /^(?:kgs?|kilos?|kilograms?|quilos?|quilogramas?|lbs?|pounds?)$/i;
+const repLabel = /^(?:reps?|repetitions?|repeticao|repeticoes)$/i;
 const numeric = /^-?\d+(?:\.\d+)?$/;
 
+function fold(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 function normalize(text: string) {
-  const tokens = text
-    .replace(/\br\.?\s*p\.?\s*e\.?\b/gi, " RPE ")
-    .replace(/(RPE\s+\d+),(\d{1,2})(?=\.?\s*$)/, "$1.$2")
-    .replace(/([a-z])-([a-z])/gi, "$1 $2")
-    // Only a compact fractional part immediately before a weight unit
-    // can be a decimal comma. Keep ambiguous digit groups unresolved.
-    .replace(/(\d),(\d{1,2})\s*([a-z]+)\b/gi, (all, whole, fraction, unit) =>
+  const tokens = fold(text)
+    .replace(/\br\.?\s*p\.?\s*e(?=\b|\d)\.?/g, " RPE ")
+    .replace(/RPE\s*:\s*/g, "RPE ")
+    .replace(/(RPE\s+\d+),(\d{1,2})(?=[.!?]?\s*$)/, "$1.$2")
+    .replace(/([a-z])-([a-z])/g, "$1 $2")
+    // A decimal comma belongs to the labelled quantity, never two fields.
+    .replace(/(\d),(\d{1,2})\s*([a-z]+)\b/g, (all, whole, fraction, unit) =>
       weight.test(unit) ? whole + "." + fraction + " " + unit : all,
     )
-    .replace(/,(?!\d)|\.(?=\s|$)/g, " , ")
+    .replace(/,(?!\d)|\.(?=\s|$)|[!?;:()[\]"“”]+/g, " , ")
     .replace(/([a-z]),(?=\d)/gi, "$1 ")
     .replace(/(\d)([a-z])/gi, "$1 $2")
     .trim()
     .split(/\s+/);
   const result: string[] = [];
   let i = 0;
-  const peek = () => tokens[i]?.toLowerCase();
+  const next = () => numbers.get(tokens[i]) ?? -1;
   while (i < tokens.length) {
-    if (!numbers.includes(peek())) {
-      result.push(tokens[i++]);
+    let value = next();
+    const word = tokens[i++];
+    if (value < 0) {
+      result.push(word);
       continue;
     }
-    const start = i;
-    let value = 0;
-    if (
-      small.slice(1, 10).includes(peek()) &&
-      tokens[i + 1]?.toLowerCase() === "hundred"
-    ) {
-      value = small.indexOf(peek()) * 100;
-      i += 2;
-      if (peek() === "and") i++;
-    }
-    if (tens.includes(peek())) {
-      value += (tens.indexOf(peek()) + 2) * 10;
+    if (value > 0 && value < 10 && tokens[i] === "hundred") {
+      value *= 100;
       i++;
-      if (small.slice(1, 10).includes(peek()))
-        value += small.indexOf(tokens[i++].toLowerCase());
-    } else if (small.includes(peek()))
-      value += small.indexOf(tokens[i++].toLowerCase());
-    if (start === i) {
-      result.push(tokens[i++]);
-      continue;
+      if (tokens[i] === "and") i++;
+    } else if (value >= 100 && tokens[i] === "e") i++;
+    if (value >= 100 && next() > 0 && next() < 100) {
+      value += next();
+      i++;
+    }
+    if (value % 100 >= 20 && value % 10 === 0) {
+      if (
+        tokens[i] === "e" &&
+        ptTens.includes(tokens[i - 1]) &&
+        (numbers.get(tokens[i + 1]) ?? 10) < 10
+      )
+        i++;
+      if (next() > 0 && next() < 10) {
+        value += next();
+        i++;
+      }
     }
     let num = String(value);
-    if (peek() === "point") {
+    if (tokens[i] === "point" || tokens[i] === "virgula") {
       i++;
       num += ".";
-      while (small.slice(0, 10).includes(peek()))
-        num += small.indexOf(tokens[i++].toLowerCase());
+      while (next() >= 0 && next() < 10) {
+        num += next();
+        i++;
+      }
     }
     result.push(num);
   }
@@ -88,11 +118,50 @@ function normalize(text: string) {
 }
 
 function splitSet(text: string, speech: boolean) {
-  const line = normalize(speech ? text.replace(/[!?;:]+(?=\s|$)/g, " ") : text);
-  const exercise =
-    line.match(/^[a-z][a-z ']*?(?=[^a-z ']|\bRPE\b|$)/i)?.[0].trim() ?? "";
-  const rest = line.slice(exercise.length).trim();
-  return { exercise: speech ? spokenExercise(exercise) : exercise, rest };
+  // Locate quantities in the original string so accent folding and number
+  // conversion cannot change the displayed name or its history key.
+  let boundary = text.length;
+  for (const match of text.matchAll(/-?\.?\d+|[\p{L}\p{M}]+/gu)) {
+    const word = fold(match[0]);
+    const suffix = text.slice(match.index + match[0].length);
+    if (/^\s*(?:graus?\b|degrees?\b|°)/i.test(suffix)) continue;
+    // Keep number words in names such as "one-arm row" or "com uma mão".
+    if (numbers.has(word)) {
+      const following = fold(
+        suffix.match(/^[\s-]+([\p{L}\p{M}]+)/u)?.[1] ?? "",
+      );
+      if (
+        following &&
+        !numbers.has(following) &&
+        !weight.test(following) &&
+        !repLabel.test(following) &&
+        !spokenRepLabels.has(following) &&
+        !/^(hundred|point|virgula|e|ou|or|rpe)$/.test(following)
+      )
+        continue;
+    }
+    if (
+      /\d/.test(word) ||
+      numbers.has(word) ||
+      word === "rpe" ||
+      word === "menos" ||
+      word === "minus" ||
+      (word === "r" && /^\.?\s*p\.?\s*e\b/i.test(suffix))
+    ) {
+      boundary = match.index;
+      break;
+    }
+  }
+  const exercise = text
+    .slice(0, boundary)
+    .replace(/[\s,.;:!?]+$/g, "")
+    .replace(/\s+com$/i, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  return {
+    exercise: speech ? spokenExercise(exercise) : exercise,
+    rest: normalize(text.slice(boundary)),
+  };
 }
 
 export function interpret(
@@ -114,6 +183,7 @@ export function interpret(
   const units = fields.filter((token) => weight.test(token));
   const lastUnit = fields.lastIndexOf(units[units.length - 1]);
   const tail = fields.slice(lastUnit + 1);
+  if (units.length && tail[0] === "e") tail.shift();
   if (units.length === 1) {
     if (/^[lp]/i.test(units[0])) draft.unit = "lb";
     if (lastUnit === 1 && numeric.test(fields[0])) draft.load = fields[0];
@@ -121,7 +191,10 @@ export function interpret(
   if (units.length > 1 || lastUnit > 1) draft.ambiguous = "load";
 
   const label = tail.at(-1)?.toLowerCase() ?? "";
-  const count = tail.at(-2) ?? "";
+  const rawCount = tail.at(-2) ?? "";
+  const count = units.length
+    ? rawCount.replace(/^(\d+),(\d+)$/, "$1.$2")
+    : rawCount;
   const alias =
     speech &&
     spokenRepLabels.has(label) &&
@@ -129,6 +202,7 @@ export function interpret(
   const prefix = tail.slice(0, -2);
   const conflictingReps = prefix.some(
     (token) =>
+      /^(ou|or)$/.test(token) ||
       repLabel.test(token) ||
       (speech && spokenRepLabels.has(token.toLowerCase())),
   );
@@ -155,8 +229,11 @@ export function recognitionKey(text: string) {
     .filter(Boolean)
     .join(" ")
     .toLowerCase()
-    .replace(/(\d) (?:reps?|repetitions?|wraps?|raps?|rips?)(?= rpe |$)/, "$1")
-    .replace(/\b(?:kilograms?|kilos?|quilos?|kgs?)\b/g, "kg")
+    .replace(
+      /(\d) (?:reps?|repetitions?|repeticao|repeticoes|wraps?|raps?|rips?)(?= rpe |$)/,
+      "$1",
+    )
+    .replace(/\b(?:kilograms?|kilos?|quilos?|quilogramas?|kgs?)\b/g, "kg")
     .replace(/\b(?:pounds?|lbs?)\b/g, "lb");
 }
 

@@ -119,7 +119,7 @@ export function createRecording(events: Events) {
     if (!Engine) return end("unavailable");
     try {
       engine = new Engine();
-      engine.lang = "en-US";
+      engine.lang = navigator.language?.startsWith("pt") ? "pt-BR" : "en-US";
       engine.continuous = true;
       engine.interimResults = true;
       try {

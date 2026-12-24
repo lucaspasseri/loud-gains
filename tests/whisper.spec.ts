@@ -245,3 +245,55 @@ test("a late availability response respects a newer Browser selection", async ({
   await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(browser).toBeFocused();
 });
+
+for (const [text, exercise, load, reps] of [
+  ["Supino reto, 45 kg, 10 repetições.", "Supino reto", "45", "10"],
+  [
+    "Agachamento no rack, 60 quilos, 6 repetições.",
+    "Agachamento no rack",
+    "60",
+    "6",
+  ],
+  [
+    "Puxada com os cotovelos estendidos. 35 quilos, 10 repetições.",
+    "Puxada com os cotovelos estendidos",
+    "35",
+    "10",
+  ],
+  [
+    "Levantamento terra, 40 quilos, 8 repetições.",
+    "Levantamento terra",
+    "40",
+    "8",
+  ],
+]) {
+  test(`Brazilian Portuguese review: ${exercise}`, async ({
+    page,
+  }, testInfo) => {
+    const mock = await setup(page, 200, text);
+    await tap(page);
+    mock.respond();
+    await expect(page.locator("blockquote")).toHaveText(`“${text}”`);
+    await expect(page.getByLabel("Exercise")).toHaveValue(exercise);
+    await expect(page.getByLabel("Load")).toHaveValue(load);
+    await expect(page.getByLabel("Unit")).toHaveValue("kg");
+    await expect(page.getByLabel("RPE")).toHaveValue("");
+    await expect(page.getByLabel("Reps")).toHaveValue(reps);
+    const confirm = page.getByText("Confirm set");
+    await expect(confirm).toBeEnabled();
+    await expect(page.getByText("No sets yet")).toBeVisible();
+    if (exercise !== "Levantamento terra") return;
+    await page.getByText("Edit transcript").click();
+    const input = page.getByLabel("Set transcript");
+    await expect(input).toHaveValue(text);
+    await input.fill(text.replace("8", "9"));
+    await page.getByLabel("Review set").click();
+    await expect(page.getByLabel("Reps")).toHaveValue("9");
+    await expect(confirm).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath("review.png") });
+    await confirm.click();
+    await expect(page.getByText(/40 kg × 9 reps/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Set \d+ ·/)).toHaveText([/40 kg × 9 reps/]);
+  });
+}
